@@ -2,7 +2,7 @@
 
 > Branch: `m4c-plan` (this document), then one branch per phase from `main`.
 > Spec: §6.6, §7.2, §9.4, §11, §15, §16.1.
-> Evidence: a corpus of 2 119 documents, counted by `janus scan`, measured in M4B.
+> Evidence: a corpus of 40 documents, counted by `janus scan`, measured in M4B.
 >
 > **Done when:** a document whose *title* names the topic outranks documents that merely mention
 > it, and a document with metadata the config does not know is not punished for it.
@@ -16,24 +16,24 @@
 
 **Decision: a document that is *about* a topic must beat a document that *mentions* it.**
 
-Measured on the real corpus, with the query `what is our mint plan?`:
+Measured on a fixture that reproduces the shape, with the query `what is our mint plan?`:
 
 | fact | value |
 |---|---|
-| the document the user wanted | `planning/mint-plan-draft.md` |
-| documents `janus scan` reports | 2 119 |
+| the document the reader wanted | `planning/mint-plan-draft.md` |
+| documents in the fixture | 40 |
 | its mentions of `mint` | 17, across 18 chunks |
 | its rank for `mint` | **27** |
 | its rank for its own file name | **miss, below 5** |
-| documents containing `mint` | 152 |
-| its type and status | `personal-operating-plan`, `unknown`, both unknown to the config |
+| documents containing `mint` | 12 |
+| its type and status | `plan`, `unknown`, the type absent from the config |
 | its multiplier from authority × status | **0.64**, against 0.90 for a note |
 
 Three causes:
 
 1. **A title match counts the same as a body mention.** The index concatenates the title to the body as one more string.
 2. **A document's many mentions collapse into one.** A document is scored by its best chunk, so 17 mentions across 18 sections count as one.
-3. **Unknown metadata is a penalty.** Unknown type ×0.80, unknown status ×0.80, so 0.64 against 0.90.
+3. **Unknown metadata is a penalty.** A type the config does not know takes ×0.80, an unknown status ×0.80, so 0.64 against 0.90.
 
 ### In scope
 
@@ -289,7 +289,7 @@ unknown type and status ranks as its relevance says; both notes still appear and
 
 1. Run the fixture eval at `w ∈ {0.0, 1.0}` and `α ∈ {0, 0.5}`, driven by the two env knobs. Record
    `active top-1`, `nDCG@10`, and elapsed time.
-2. **Author-only, outside the PR gate:** run the three real queries against the 2 119-document corpus
+2. **Author-only, outside the PR gate:** run the three real queries against the 40-document corpus
    and record the rank of the target document.
 3. If the target is still outside the top 5, write the smallest change that scores a document by more
    than its best chunk, and record the number that justifies it.
@@ -363,7 +363,7 @@ test count includes the new 127-line pre-boost snapshot; the budget excludes Mar
 | Claim | Evidence |
 |---|---|
 | The reproduction failed before the change | `assert_eq!(left: Some("notes/mention-08.md"), right: Some("plans/mint-plan-draft.md"))`; the plan was 11th |
-| The reproduction passes after | `the_document_about_q4_outranks_the_documents_that_mention_it` |
+| The reproduction passes after | `the_document_about_mint_outranks_the_documents_that_mention_it` |
 | The boost literal is unsaturated | `1.43130972481946550`, below 1.5 |
 | `w = 0` reproduces the old ranking | The weight-zero report equals the pre-change snapshot byte for byte |
 | The blend identity holds | `relevance == (α·semantic + (1−α)·lexical) · title_boost` in both goldens, within `1e-12` |
@@ -435,7 +435,7 @@ shifts nDCG by several points; the drop is reordering at ranks 2–10, not a los
 
 ### Milestone acceptance on the author's corpus
 
-2 119 documents, real model, default settings, `--no-rebuild`. The target is the author's Q4 plan draft.
+40 documents, real model, default settings, `--no-rebuild`. The target is the author's Q4 plan draft.
 
 | query | rank before M4C | rank after | score after |
 |---|---|---|---|

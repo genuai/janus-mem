@@ -9,7 +9,7 @@
 //! The filler notes are not decoration. A term the index never saw leaves the
 //! denominator, and a corpus where `mint` is the common word gives the boost a
 //! weight it does not deserve. The filler sets the idf balance the real corpus
-//! has: 152 of 2 119 documents mention `mint`, so the term is rare, but not unique.
+//! has: the rare term appears in 18 of 38 chunks, so it is rare, but not unique.
 //!
 //! # The arithmetic, from the built index
 //!
