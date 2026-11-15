@@ -3,10 +3,10 @@
 > Branch: `r2-plan` (this document), then one branch per phase from `main`.
 > Spec: §7.2 (scoring), §3.1 (grouping), §6.5 (chunks), §11 (M7/M7b done), §15.
 > Evidence: the gate of 2026-11-12 on two corpora, and a chunk-level diagnosis of one real
-> question that ranked its answer 97th.
+> question that ranked its answer 97th, and a corpus fix that moved it to 9th.
 >
 > **Done when:** the case recorded outside this repository as **the Q3 case** moves its answering
-> document from rank **97** into the top three, without losing a grade on the repository packet and
+> document from **rank 9** into the top three, without losing a grade on the repository packet and
 > without dropping a decision, spec or principle out of its own answer's top three.
 
 **Words used here.** **Argmax**: the document's score is its best chunk's score. **Coverage**: how
@@ -18,8 +18,10 @@ document matches anywhere. **Canary**: a question whose answer must not move.
 **Decision: R2 changes how a document's score is aggregated from its chunks. It does not add
 embeddings, and it does not change the type weights.**
 
-A real question, recorded outside this repository, puts its answering document at rank 97. The
-diagnosis is not what a first reading suggests:
+A real question, recorded outside this repository, put its answering document at rank 97. A corpus
+fix — an explicit title, a type that fits, a date — moved it to **rank 9** and left the packet
+unchanged, so the case is now a six-place gap rather than a ninety-four-place one. The numbers
+below are the pre-fix measurement, because they are what the diagnosis had to explain:
 
 | Claim | Measured |
 |---|---|
@@ -58,7 +60,7 @@ text stay outside this repository, as §7 requires.
 | Item | Owner | Why |
 |---|---|---|
 | Embeddings, semantic ranking | later, if the wording count says so | the packets measure one wording failure in ten; Q3 is a coverage failure, not a synonym failure |
-| Type weights, `[authority]` | nobody, for now | measured: the type gap is not the gate at rank 97 |
+| Type weights, `[authority]` | nobody, for now | measured: the type gap was not the gate at rank 97, and the corpus fix took rank 9 without touching them |
 | Recency as a signal | later | measured: the 14-day window does not fix it, and `--as-of` already exists |
 | The chunk ordinal inconsistency | a small PR after R2 | it is a reporting bug, and mixing it into a ranking change makes one review out of two |
 | Chunk size or overlap | later | the chunker fingerprint is in the manifest; changing it rebuilds every index |
@@ -186,8 +188,10 @@ the admission rule), and a test asserts that the multiplier is never applied to 
 **Case 2.6.** An unknown `aggregate` value is a config warning and falls back to `max`, like every
 other enumeration in the config.
 
-**Case 2.7.** On case 1.6's fixture, `coverage` puts the long document first and `max` does not. A
-mode that cannot move this fixture is not the fix for this failure, and this case says so.
+**Case 2.7.** On case 1.6's fixture, `max_plus_top` puts the long document first and `max` does not.
+`coverage` is measured beside it and may or may not flip the order: its factor separates 2 of 2 from
+1 of 2, which is a 7% lift at the default weight and may be too small for this fixture. A mode that
+cannot move this fixture is not the fix for this failure, and the case says which modes can.
 
 ### 3.3 The calibration (P3)
 
@@ -329,10 +333,11 @@ aggregation is not the lever — recorded, with the numbers, and handed to the n
 1. **The Q3 case** moves its answering document into the top three: **rank ≤ 3**, from **97**.
    Supplementary: the case is recorded outside this repository, so no reviewer reads it here. The
    repository gate is a fixture Phase 1 builds: a long document whose **two** query terms are spread
-   over many chunks and never together in one, against a short document that holds both in one dense
-   chunk. The long document's coordination is **2 of 2**, so `factor_cover` can lift it; with one term
-   only, the coverage mode would be unfalsifiable. Cases 1.6 and 2.7 pin the failure under `max` and
-   the fix under `coverage`.
+   over many chunks and never together in one, against a short document that holds **one** of the two
+   terms, densely, in a single chunk. The long document's coordination is 2 of 2 and the short
+   document's is 1 of 2, so `factor_cover` separates them; with both documents at 2 of 2 it could
+   not, because coordination counts set membership and not spread. Cases 1.6 and 2.7 pin the failure
+   under `max` and the fix under `max_plus_top`.
 2. The repository packet: top-1 **≥ 4/10**, top-3 **≥ 9/10**, no grade worse.
 3. The private packet, supplementary: top-1 and top-3 no worse than its baseline, recorded.
 4. Five canaries, supplementary: **5 of 5** keep their answer in the top three.
