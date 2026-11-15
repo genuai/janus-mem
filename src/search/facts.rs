@@ -242,6 +242,7 @@ pub(crate) fn compute(
             degraded: &degraded,
             notes: &notes,
             stale: prepared.stale,
+            evidence: None,
         }),
         order,
     })

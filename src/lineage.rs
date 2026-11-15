@@ -252,6 +252,7 @@ fn topic_options(topic: &str, options: &Options) -> search::Options {
         embedding_reason: None,
         progress: options.progress,
         json: false,
+        explain: false,
     }
 }
 

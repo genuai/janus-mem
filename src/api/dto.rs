@@ -122,6 +122,9 @@ pub struct SearchParams {
     pub decay_half_life_days: Option<f64>,
     /// The corpora to read: `primary` (default), `all`, or a workspace id.
     pub corpus: Option<String>,
+    /// Report what each document carries: its best chunk scores, the terms it
+    /// matches and its chunk counts. The default is scores only.
+    pub explain: Option<bool>,
 }
 
 /// The parameters of one `get_authoritative_facts` call (M6 §2.5).

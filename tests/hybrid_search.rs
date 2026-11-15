@@ -41,6 +41,7 @@ fn options(query: &str) -> Options {
         embedding_reason: None,
         progress: false,
         json: false,
+        explain: false,
     }
 }
 

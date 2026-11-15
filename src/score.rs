@@ -279,6 +279,73 @@ fn is_neutral(factor: &f64) -> bool {
     *factor == 1.0
 }
 
+/// How many chunk relevances one document reports (R2 plan §2.3).
+pub const EVIDENCE_TOP: usize = 3;
+
+/// What one document carries for one query (R2 plan §2.3).
+///
+/// `top` holds the chunk **relevance** scores, the same quantity a row prints in
+/// `scores.relevance`, so a reader compares the two without arithmetic. This
+/// type reports; it changes no score.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocEvidence {
+    /// The best chunk relevances, highest first: at most [`EVIDENCE_TOP`].
+    pub top: Vec<f64>,
+    /// Distinct query terms this document matches anywhere.
+    pub coordination: usize,
+    /// Distinct query terms the index holds.
+    pub total: usize,
+    /// Chunks this document has.
+    pub chunks: usize,
+    /// Chunks whose relevance is above zero.
+    pub chunks_matching: usize,
+    /// The union of the terms its chunks matched: one bit per query term.
+    matched: Vec<u64>,
+}
+
+impl DocEvidence {
+    /// Empty evidence for a query with `total` indexed terms and `words` mask
+    /// words per chunk.
+    #[must_use]
+    pub fn new(total: usize, words: usize) -> Self {
+        Self {
+            top: Vec::new(),
+            coordination: 0,
+            total,
+            chunks: 0,
+            chunks_matching: 0,
+            matched: vec![0; words],
+        }
+    }
+
+    /// Records one chunk: its relevance and the terms it matched.
+    ///
+    /// Every chunk counts toward `chunks`, because that is the document's size.
+    /// Only a positive relevance is a match, and only a match can enter `top`.
+    pub fn observe(&mut self, relevance: f64, matched: &[u64]) {
+        self.chunks += 1;
+        for (word, bits) in self.matched.iter_mut().zip(matched) {
+            *word |= *bits;
+        }
+        self.coordination = self
+            .matched
+            .iter()
+            .map(|word| word.count_ones() as usize)
+            .sum();
+        if relevance <= 0.0 {
+            return;
+        }
+        self.chunks_matching += 1;
+        if self.top.len() == EVIDENCE_TOP && self.top.last().is_some_and(|last| *last >= relevance)
+        {
+            return;
+        }
+        self.top.push(relevance);
+        self.top.sort_by(|a, b| b.total_cmp(a));
+        self.top.truncate(EVIDENCE_TOP);
+    }
+}
+
 /// The corpus-relative facts an undated document's decay needs (§3.13, M5-17).
 ///
 /// Build it once per query from the whole generation, before any filter. A
@@ -794,6 +861,65 @@ mod tests {
 
     fn chunk_id(byte: u8) -> ChunkId {
         ChunkId::from_bytes([byte; 32])
+    }
+
+    // ──────────────────────── the diagnostic (R2 plan §2.3) ─────────────────
+
+    /// Evidence for a query with `total` terms, one mask word.
+    fn evidence(total: usize) -> DocEvidence {
+        DocEvidence::new(total, 1)
+    }
+
+    #[test]
+    fn evidence_keeps_the_three_best_scores_highest_first() {
+        let mut evidence = evidence(2);
+        for relevance in [0.1, 0.4, 0.2, 0.3, 0.05] {
+            evidence.observe(relevance, &[0b11]);
+        }
+        assert_eq!(evidence.top, vec![0.4, 0.3, 0.2]);
+        assert_eq!(evidence.chunks, 5);
+        assert_eq!(evidence.chunks_matching, 5);
+        assert_eq!(evidence.coordination, 2);
+    }
+
+    #[test]
+    fn evidence_of_a_short_document_has_fewer_entries() {
+        let mut evidence = evidence(1);
+        evidence.observe(0.2, &[0b1]);
+        assert_eq!(evidence.top, vec![0.2]);
+        assert_eq!(evidence.chunks, 1);
+        assert_eq!(evidence.chunks_matching, 1);
+    }
+
+    #[test]
+    fn a_chunk_with_no_relevance_counts_as_a_chunk_not_a_match() {
+        let mut evidence = evidence(1);
+        evidence.observe(0.0, &[]);
+        assert_eq!(evidence.chunks, 1);
+        assert_eq!(evidence.chunks_matching, 0);
+        assert!(evidence.top.is_empty());
+        assert_eq!(evidence.coordination, 0);
+    }
+
+    #[test]
+    fn coordination_counts_a_term_once_across_chunks() {
+        // The same term in two chunks is one term of coordination, and two
+        // different terms across three chunks are two.
+        let mut evidence = evidence(3);
+        evidence.observe(0.1, &[0b001]);
+        evidence.observe(0.2, &[0b001]);
+        evidence.observe(0.3, &[0b110]);
+        assert_eq!(evidence.coordination, 3);
+        assert_eq!(evidence.total, 3);
+        assert_eq!(evidence.chunks_matching, 3);
+    }
+
+    #[test]
+    fn evidence_with_no_mask_words_costs_nothing() {
+        let mut evidence = DocEvidence::new(2, 0);
+        evidence.observe(0.5, &[]);
+        assert_eq!(evidence.coordination, 0, "no mask, no coordination");
+        assert_eq!(evidence.chunks, 1);
     }
 
     // ───────────────────────────── the §3.2 table ────────────────────────────

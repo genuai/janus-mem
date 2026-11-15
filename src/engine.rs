@@ -1555,6 +1555,7 @@ fn search_options(params: &SearchParams) -> Result<search::Options, JanusError> 
         embedding_reason: None,
         progress: false,
         json: false,
+        explain: params.explain.unwrap_or_default(),
     })
 }
 

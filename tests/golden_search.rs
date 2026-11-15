@@ -131,6 +131,50 @@ fn search_hybrid_matches_the_golden_and_the_blend_identity() {
     insta::assert_snapshot!("search_hybrid", snapshot_json(&text));
 }
 
+/// The diagnostic on the same query as the α = 0 golden: the flag adds one
+/// object per row and moves nothing else.
+///
+/// Asserted field by field rather than snapshotted: the contract is the rule
+/// (`top[0]` is the row's `relevance`, `top` holds at most three entries and
+/// `chunks_matching` covers them), and a snapshot of five numbers per row is
+/// rewritten by any weight change without proving any of it.
+#[test]
+fn search_explain_adds_one_object_per_row() {
+    let vault = fixture_vault();
+    index(vault.path());
+
+    let text = run_ok(
+        vault.path(),
+        &[
+            "search",
+            "cache",
+            "--intent",
+            "history",
+            "--limit",
+            "3",
+            "--no-embeddings",
+            "--explain",
+            "--json",
+        ],
+    );
+    let report: Value = serde_json::from_str(&text).expect("stdout is JSON");
+    for hit in report["results"].as_array().expect("results") {
+        let explain = &hit["explain"];
+        let top = explain["top"].as_array().expect("top array");
+        assert!(!top.is_empty(), "a returned row matched a term: {hit}");
+        assert!(top.len() <= 3, "at most three entries: {hit}");
+        assert_eq!(
+            top[0], hit["scores"]["relevance"],
+            "the best chunk is the returned chunk: {hit}"
+        );
+        assert!(
+            explain["chunks_matching"].as_u64().unwrap_or_default()
+                >= u64::try_from(top.len()).expect("a small count"),
+            "every top entry is a matching chunk: {hit}"
+        );
+    }
+}
+
 #[test]
 fn a_zero_title_boost_reproduces_the_pre_boost_snapshot() {
     let vault = fixture_vault();

@@ -578,6 +578,7 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
             no_rebuild,
             no_embeddings,
             progress,
+            explain,
             json,
         } => {
             // Parsed and expanded at the edge, so the answer already holds the
@@ -599,6 +600,7 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
                 no_embeddings,
                 embedding_reason,
                 progress,
+                explain,
                 json,
             };
             let choice = federate::Choice::parse(corpus.as_deref());

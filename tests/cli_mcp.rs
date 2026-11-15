@@ -327,6 +327,7 @@ fn every_tool_schema_matches_its_parameter_struct() {
         include_superseded: None,
         decay_half_life_days: None,
         corpus: None,
+        explain: None,
     };
     let facts = FactsParams {
         query: None,
