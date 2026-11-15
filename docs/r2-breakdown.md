@@ -161,9 +161,9 @@ chunk that matched only a stopword is not a match.
 their rank: the answering document's `coordination` ≥ 2 and `chunks_matching` ≥ 18.
 
 **Case 1.6.** The fixture: a long document with both query terms spread over its chunks and never
-together, and a short document with both in one chunk. Under `max`, the short document ranks first
-and the long one does not, which is the failure the milestone exists for, reproduced in the
-repository.
+together, and a short document holding **one** of the two terms, densely, in one chunk. Under
+`max`, the short document ranks first and the long one does not, which is the failure the milestone
+exists for, reproduced in the repository.
 
 ### 3.2 The aggregation (P2)
 
@@ -330,7 +330,7 @@ aggregation is not the lever — recorded, with the numbers, and handed to the n
 
 ## 8. Definition of done
 
-1. **The Q3 case** moves its answering document into the top three: **rank ≤ 3**, from **97**.
+1. **The Q3 case** moves its answering document into the top three: **rank ≤ 3**, from **9**.
    Supplementary: the case is recorded outside this repository, so no reviewer reads it here. The
    repository gate is a fixture Phase 1 builds: a long document whose **two** query terms are spread
    over many chunks and never together in one, against a short document that holds **one** of the two
