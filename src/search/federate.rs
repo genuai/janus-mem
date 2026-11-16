@@ -624,6 +624,7 @@ mod tests {
             authority: 1.5,
             decay: 0.8,
             corpus: 1.0,
+            aggregate: 1.0,
             final_score: 0.72,
         };
         let archived = primary.with_corpus(0.8);
