@@ -25,7 +25,7 @@ use serde::Serialize;
 
 use crate::clock::Clock;
 use crate::config::UndatedDecay;
-use crate::config::{self, Config, TypeSpec};
+use crate::config::{self, Config, ScoringConfig, TypeSpec};
 use crate::document::{DateSource, Status};
 use crate::error::JanusError;
 use crate::graph::{EffectiveStatus, Graph, Window};
@@ -37,8 +37,8 @@ use crate::index::vectors::{Vectors, dot};
 use crate::index::{ChunkMeta, LexicalIndex, Snapshot, StringId, StringPool};
 use crate::progress::Printer;
 use crate::score::{
-    self, Breakdown, DecayBasis, DocEvidence, Intent, IntentPolicy, ScopeFilter, ScoreDoc,
-    ScoreInput,
+    self, Aggregate, Breakdown, DecayBasis, DocEvidence, Intent, IntentPolicy, ScopeFilter,
+    ScoreDoc, ScoreInput, ScoredDoc,
 };
 use crate::tokenize::{Tokenizer, Tokens};
 use crate::vault::resolve::strip_leading_date;
@@ -339,11 +339,12 @@ pub(crate) fn rank(
     let indexed = indexed_terms(&prepared.index, &query_terms);
     // With `--explain` the scorer also returns the terms each chunk matched, so
     // coordination is a property of the scorer's own pass and nothing is
-    // re-walked. Without it the mask is empty and costs no allocation.
-    let (scores, reference, matched) = prepared
-        .index
-        .score_query_matched(&query_terms, options.explain);
-    let mut evidence: Option<Vec<DocEvidence>> = options.explain.then(|| {
+    // re-walked. Without it the mask is empty and costs no allocation. A mode
+    // other than `max` reads the same evidence, so it asks for it as well.
+    let aggregate = config.scoring.aggregate;
+    let collect = options.explain || aggregate != Aggregate::Max;
+    let (scores, reference, matched) = prepared.index.score_query_matched(&query_terms, collect);
+    let mut evidence: Option<Vec<DocEvidence>> = collect.then(|| {
         (0..docs.len())
             .map(|_| DocEvidence::new(indexed.len(), matched.words))
             .collect()
@@ -393,7 +394,8 @@ pub(crate) fn rank(
         breakdowns.push(breakdown);
     }
 
-    let ranked = score::rank_documents(&docs, &chunk_to_doc, &chunk_ids, &breakdowns);
+    let mut ranked = score::rank_documents(&docs, &chunk_to_doc, &chunk_ids, &breakdowns);
+    apply_aggregate(&mut ranked, &docs, evidence.as_deref(), &config.scoring);
     let matched = ranked.len();
     let mut hits = Vec::new();
     for winner in ranked {
@@ -496,8 +498,44 @@ pub(crate) fn rank(
         filter,
         title_tokenizations,
         stale: prepared.stale,
-        evidence,
+        // A mode other than `max` needs the evidence; only the flag reports it.
+        evidence: evidence.filter(|_| options.explain),
     })
+}
+
+/// Applies the document's aggregate factor, then re-sorts (R2 plan §2.2).
+///
+/// The factor is per document, so the returned chunk stays its argmax. A mode
+/// of `max` returns here: every factor is `1.0`, so the order and every number
+/// stay exactly what they were.
+fn apply_aggregate<'a>(
+    ranked: &mut [ScoredDoc<'a>],
+    docs: &[ScoreDoc<'a>],
+    evidence: Option<&[DocEvidence]>,
+    scoring: &ScoringConfig,
+) {
+    if scoring.aggregate == Aggregate::Max {
+        return;
+    }
+    let Some(evidence) = evidence else {
+        return;
+    };
+    for winner in ranked.iter_mut() {
+        let Some(index) = docs.iter().position(|doc| doc.id == winner.doc.id) else {
+            continue;
+        };
+        let Some(carried) = evidence.get(index) else {
+            continue;
+        };
+        let factor = score::aggregate_factor(
+            scoring.aggregate,
+            carried,
+            scoring.top_weight,
+            scoring.coverage_weight,
+        );
+        winner.breakdown = winner.breakdown.with_aggregate(factor);
+    }
+    ranked.sort_by(score::cmp_documents);
 }
 
 /// Ranks one query and builds the answer both renderers read (M6 §2.4).

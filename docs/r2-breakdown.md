@@ -189,10 +189,15 @@ the admission rule), and a test asserts that the multiplier is never applied to 
 **Case 2.6.** An unknown `aggregate` value is a config warning and falls back to `max`, like every
 other enumeration in the config.
 
-**Case 2.7.** On case 1.6's fixture, `max_plus_top` puts the long document first and `max` does not.
-`coverage` is measured beside it and may or may not flip the order: its factor separates 2 of 2 from
-1 of 2, which is a 7% lift at the default weight and may be too small for this fixture. A mode that
-cannot move this fixture is not the fix for this failure, and the case says which modes can.
+**Case 2.7.** On case 1.6's fixture, `max` puts the short document first and `max_plus_top` does
+**not** move it. The short document's best chunk carries 33% more relevance; a document with three
+tied best chunks earns `1 + λ` = 1.10, and the clamp at 1.25 cannot close a 33% gap at any weight.
+`coverage` separates 2 of 2 from 1 of 2, a 7.5% lift at the default weight, and does not move it
+either. The test pins the measurement and the arithmetic that puts the pair out of reach. A second
+pair, whose two best chunks are within the factor's reach, is pinned beside it: `max_plus_top` lifts
+the breadth document over the denser one at `top_weight = 0.25`, and `max` leaves the denser one
+first. A mode that cannot move the plan's pair is not the fix for that pair; Phase 3 measures
+whether it is the fix for the corpus.
 
 ### 3.3 The calibration (P3)
 
@@ -237,6 +242,7 @@ private packet is recorded beside it and is not a condition.
 | R2-11 | The repository gate for the Q3 failure is a fixture Phase 1 builds | A gate no reviewer can read is not a gate. The private case stays evidence. |
 | R2-12 | The scorer gains `score_query_matched(terms, collect)`; `score_query` keeps its `(scores, s_ref)` shape and delegates to it | The default path must not allocate a mask per chunk. A second method makes the diagnostic's cost opt-in at the one call site that asks, and the existing call sites stay unchanged. |
 | R2-13 | The flag is asserted field by field, not snapshotted | The contract is the rule, not five numbers: `top[0]` is the row's `relevance`, `top` holds at most three entries and `chunks_matching` covers them. A snapshot would be rewritten by any weight change and prove none of it, and the phase's 500-line test ceiling holds without it. |
+| R2-14 | Case 2.7 asserts the measured reach of the factor on case 1.6's pair, and the flip on a pair it can reach | The pair R2-1 built has a 33% relevance gap between its two best chunks. `top` is sorted, so `factor_top` is at most `1 + λ`: 10% at the default weight, and the clamp at 1.25 cannot close 33%. The claim that `max_plus_top` puts the long document first was written before the fixture existed, and the measurement is the result. Pinning the flip on a pair inside the bound keeps the mode under test without a test that cannot pass. If the mode is to move the Q3 failure, the calibration must show a corpus whose gap is inside the bound. |
 | R2-8 | No embeddings | The packet measured one wording failure in ten. The trigger for semantic ranking is three, and Q3 is a coverage failure: the terms are present, spread thin. |
 
 ## 5. Phases
@@ -267,7 +273,7 @@ second. If the index change alone passes 400, ship it as its own PR: it changes 
 
 **Build.** The three aggregations, the config, the breakdown term.
 
-**Tests.** Cases 2.1 to 2.6.
+**Tests.** Cases 2.1 to 2.7.
 
 **Accept.** `max` is byte-identical; the two others are hand-derived.
 
@@ -340,7 +346,8 @@ aggregation is not the lever — recorded, with the numbers, and handed to the n
    terms, densely, in a single chunk. The long document's coordination is 2 of 2 and the short
    document's is 1 of 2, so `factor_cover` separates them; with both documents at 2 of 2 it could
    not, because coordination counts set membership and not spread. Cases 1.6 and 2.7 pin the failure
-   under `max` and the fix under `max_plus_top`.
+   under `max`, the reach of the factor on that pair, and the fix under `max_plus_top` on a pair it
+   can reach (R2-14).
 2. The repository packet: top-1 **≥ 4/10**, top-3 **≥ 9/10**, no grade worse.
 3. The private packet, supplementary: top-1 and top-3 no worse than its baseline, recorded.
 4. Five canaries, supplementary: **5 of 5** keep their answer in the top three.
