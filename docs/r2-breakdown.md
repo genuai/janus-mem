@@ -92,8 +92,9 @@ pub struct DocEvidence {
 
 The chunk scores exist where the grouping happens. **Coordination does not**: `LexicalIndex::score_query`
 returns scores only (`src/index/lexical.rs:241`), so the per-chunk matched terms are not in the
-scorer's output. Phase 1 widens that signature to return the matched terms per chunk, and that file
-is in Phase 1's list. Nothing is re-walked; the terms are already in hand where the score is
+scorer's output. Phase 1 widens that signature to return the matched terms per chunk, as a second
+method that collects bit masks, so the scores-only path allocates nothing extra (R2-12), and that
+file is in Phase 1's list. Nothing is re-walked; the terms are already in hand where the score is
 computed.
 
 ### 2.2 The three aggregations
@@ -234,6 +235,8 @@ private packet is recorded beside it and is not a condition.
 | R2-9 | The factor is a separate clamped field, not a change to `relevance` | `relevance` has a documented range and a documented identity; folding would break both, and a clamp keeps `final`'s bound a constant. |
 | R2-10 | `top[i]` are chunk **relevance** scores, and a zero makes the factor 1.0 | One quantity in every mode, and a guard rather than a division by zero. |
 | R2-11 | The repository gate for the Q3 failure is a fixture Phase 1 builds | A gate no reviewer can read is not a gate. The private case stays evidence. |
+| R2-12 | The scorer gains `score_query_matched(terms, collect)`; `score_query` keeps its `(scores, s_ref)` shape and delegates to it | The default path must not allocate a mask per chunk. A second method makes the diagnostic's cost opt-in at the one call site that asks, and the existing call sites stay unchanged. |
+| R2-13 | The flag is asserted field by field, not snapshotted | The contract is the rule, not five numbers: `top[0]` is the row's `relevance`, `top` holds at most three entries and `chunks_matching` covers them. A snapshot would be rewritten by any weight change and prove none of it, and the phase's 500-line test ceiling holds without it. |
 | R2-8 | No embeddings | The packet measured one wording failure in ten. The trigger for semantic ranking is three, and Q3 is a coverage failure: the terms are present, spread thin. |
 
 ## 5. Phases
@@ -244,7 +247,7 @@ private packet is recorded beside it and is not a condition.
 grouping, the evidence), `src/score.rs` (the evidence types), `src/api/dto.rs` (`explain`),
 `src/cli.rs`, `src/main.rs`,
 `src/mcp/tools.rs` (the `explain` parameter), `tests/search_explain.rs` (new),
-`tests/golden_search.rs` (one golden with the flag).
+`tests/golden_search.rs` (the flag on the α = 0 query, asserted not snapshotted, R2-13).
 
 **Build.** `DocEvidence`, the `explain` field, the flag on `search` and on the MCP tool.
 

@@ -89,6 +89,7 @@ fn options(query: &str, intent: &str) -> Options {
         embedding_reason: None,
         progress: false,
         json: false,
+        explain: false,
     }
 }
 

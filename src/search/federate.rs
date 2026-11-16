@@ -268,6 +268,7 @@ pub(crate) fn report_search(
             degraded: &ranked.degraded,
             notes: &ranked.notes,
             stale: ranked.stale,
+            evidence: ranked.evidence.as_deref(),
         });
         parts.push(Part {
             id: target.id,

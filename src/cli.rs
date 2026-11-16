@@ -418,6 +418,11 @@ pub enum Command {
         #[arg(long, value_name = "WHEN", value_enum, default_value = "auto")]
         progress: Progress,
 
+        /// Add the per-chunk diagnostic to the JSON rows: the three best chunk
+        /// scores, the terms the document matches and its chunk counts
+        #[arg(long)]
+        explain: bool,
+
         /// Emit one JSON object on stdout instead of the table
         #[arg(long)]
         json: bool,

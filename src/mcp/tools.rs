@@ -295,6 +295,12 @@ fn schema(tool: Tool) -> Value {
                     "type": "string",
                     "description": "Corpora to read: primary, all, or a workspace corpus id. \
                                     Default primary."
+                },
+                "explain": {
+                    "type": "boolean",
+                    "description": "Report what each document carries: its three best chunk \
+                                    scores, the terms it matches and its chunk counts. \
+                                    Default false."
                 }
             },
             "required": ["query"],

@@ -37,7 +37,8 @@ use crate::index::vectors::{Vectors, dot};
 use crate::index::{ChunkMeta, LexicalIndex, Snapshot, StringId, StringPool};
 use crate::progress::Printer;
 use crate::score::{
-    self, Breakdown, DecayBasis, Intent, IntentPolicy, ScopeFilter, ScoreDoc, ScoreInput,
+    self, Breakdown, DecayBasis, DocEvidence, Intent, IntentPolicy, ScopeFilter, ScoreDoc,
+    ScoreInput,
 };
 use crate::tokenize::{Tokenizer, Tokens};
 use crate::vault::resolve::strip_leading_date;
@@ -81,6 +82,8 @@ pub struct Options {
     pub progress: bool,
     /// Emit one JSON object on stdout instead of the table.
     pub json: bool,
+    /// Add the per-chunk diagnostic to every JSON row (R2 plan §2.3).
+    pub explain: bool,
 }
 
 /// Runs `janus search`: ranks, then renders.
@@ -207,6 +210,8 @@ pub(crate) struct Ranked {
     pub(crate) filter: Filter,
     pub(crate) title_tokenizations: usize,
     pub(crate) stale: bool,
+    /// What each selected document carries, when `--explain` asked for it.
+    pub(crate) evidence: Option<Vec<DocEvidence>>,
 }
 
 impl Ranked {
@@ -331,12 +336,22 @@ pub(crate) fn rank(
     let tokenizer = Tokenizer::new();
     let query_tokens = tokenizer.tokenize(&options.query);
     let query_terms: Vec<&str> = query_tokens.iter().collect();
-    let (scores, reference) = prepared.index.score_query(&query_terms);
+    let indexed = indexed_terms(&prepared.index, &query_terms);
+    // With `--explain` the scorer also returns the terms each chunk matched, so
+    // coordination is a property of the scorer's own pass and nothing is
+    // re-walked. Without it the mask is empty and costs no allocation.
+    let (scores, reference, matched) = prepared
+        .index
+        .score_query_matched(&query_terms, options.explain);
+    let mut evidence: Option<Vec<DocEvidence>> = options.explain.then(|| {
+        (0..docs.len())
+            .map(|_| DocEvidence::new(indexed.len(), matched.words))
+            .collect()
+    });
     let titles: Vec<&str> = selected
         .iter()
         .map(|index| rows[*index].title.as_str())
         .collect();
-    let indexed = indexed_terms(&prepared.index, &query_terms);
     let (title_boosts, title_tokenizations) =
         title_boosts(&tokenizer, &indexed, &titles, config.scoring.title_boost);
     let mut ordinals = vec![0_u32; docs.len()];
@@ -364,6 +379,9 @@ pub(crate) fn rank(
             include_superseded: options.include_superseded,
             decay_basis,
         });
+        if let Some(evidence) = evidence.as_mut() {
+            evidence[*doc_index].observe(breakdown.relevance, matched.of(index));
+        }
         if breakdown.relevance <= 0.0 {
             continue;
         }
@@ -478,6 +496,7 @@ pub(crate) fn rank(
         filter,
         title_tokenizations,
         stale: prepared.stale,
+        evidence,
     })
 }
 
@@ -512,6 +531,7 @@ pub(crate) fn report(
         degraded: &ranked.degraded,
         notes: &ranked.notes,
         stale: ranked.stale,
+        evidence: ranked.evidence.as_deref(),
         started,
     }))
 }
@@ -1180,6 +1200,9 @@ pub(crate) struct Answer<'a> {
     pub(crate) notes: &'a [String],
     /// True when the corpus changed after the index was built (M4D §3.1).
     pub(crate) stale: bool,
+    /// What each selected document carries, when `--explain` asked for it.
+    /// Empty otherwise, and then no row grows a field.
+    pub(crate) evidence: Option<&'a [DocEvidence]>,
 }
 
 /// Writes one report in the command's selected mode.
@@ -1329,6 +1352,9 @@ struct HitDto {
     shared_with: Vec<String>,
     tags: Vec<String>,
     scores: Breakdown,
+    /// What this document carries, when the query asked (R2 plan §2.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    explain: Option<ExplainDto>,
     chunk_id: String,
     ordinal: u32,
     /// `(start, end)` byte span into the body; the text is absent (§8.5).
@@ -1362,11 +1388,42 @@ impl HitDto {
             shared_with: row.shared_with.clone(),
             tags: row.tags.clone(),
             scores: hit.breakdown,
+            explain: answer
+                .evidence
+                .and_then(|evidence| evidence.get(hit.doc_index))
+                .map(ExplainDto::new),
             chunk_id: chunk.id.to_hex(),
             ordinal: hit.ordinal,
             span: chunk.span,
             breadcrumb: breadcrumb(answer.snapshot, chunk),
             tokens: chunk.tokens,
+        }
+    }
+}
+
+/// One row's diagnostic: what the document carries, not only its best chunk.
+///
+/// `top` is highest first and holds at most
+/// [`EVIDENCE_TOP`](crate::score::EVIDENCE_TOP) values, one per matching chunk.
+/// `chunks_matching` counts chunks with a relevance above zero, so a chunk that
+/// matched nothing is in `chunks` and not in it.
+#[derive(Debug, Serialize)]
+struct ExplainDto {
+    top: Vec<f64>,
+    coordination: usize,
+    total: usize,
+    chunks: usize,
+    chunks_matching: usize,
+}
+
+impl ExplainDto {
+    fn new(evidence: &DocEvidence) -> Self {
+        Self {
+            top: evidence.top.clone(),
+            coordination: evidence.coordination,
+            total: evidence.total,
+            chunks: evidence.chunks,
+            chunks_matching: evidence.chunks_matching,
         }
     }
 }
@@ -1521,6 +1578,7 @@ mod tests {
             embedding_reason: None,
             progress: false,
             json: false,
+            explain: false,
         }
     }
 

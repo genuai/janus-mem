@@ -35,7 +35,7 @@ pub mod refresh;
 pub mod store;
 pub mod vectors;
 
-pub use lexical::{LexicalIndex, squash};
+pub use lexical::{LexicalIndex, MatchedTerms, squash};
 
 /// The on-disk snapshot layout; a mismatch is a rebuild, never an error (S-6, §8.3).
 ///

@@ -24,13 +24,16 @@ use std::collections::BTreeMap;
 
 use crate::tokenize::{Tokenizer, Tokens};
 
-use super::{Posting, StringPool, TermMeta};
+use super::{Posting, StringId, StringPool, TermMeta};
 
 /// BM25 term-frequency saturation. §3.3 fixes this at 1.2.
 const K1: f64 = 1.2;
 
 /// BM25 length normalization. §3.3 fixes this at 0.75.
 const B: f64 = 0.75;
+
+/// The bits one term-mask word holds.
+const BITS_PER_WORD: usize = 64;
 
 /// An in-memory lexical index over chunks (§3.3, S-3, S-4).
 ///
@@ -239,8 +242,41 @@ impl LexicalIndex {
     /// linear; document `tf` is not, because of the saturation denominator.
     #[must_use]
     pub fn score_query(&self, terms: &[&str]) -> (Vec<f64>, f64) {
+        let (scores, reference, _) = self.score_query_matched(terms, false);
+        (scores, reference)
+    }
+
+    /// [`score_query`](Self::score_query), plus the terms each chunk matched.
+    ///
+    /// `collect` is what keeps the default path free: `false` allocates the
+    /// score vector and nothing else, so a search that reports no diagnostic
+    /// pays no per-chunk set. `true` adds one bit mask per chunk.
+    ///
+    /// Bit `i` of a mask names the `i`-th distinct query term the index holds,
+    /// in the order the terms first appear in `terms`. A term the index does not
+    /// hold takes no bit, and a repeated term keeps the bit it already has. The
+    /// same set in the same order is what `search` builds for the title boost,
+    /// so a caller counts a document's coordination by OR-ing its chunks.
+    #[must_use]
+    pub fn score_query_matched(
+        &self,
+        terms: &[&str],
+        collect: bool,
+    ) -> (Vec<f64>, f64, MatchedTerms) {
         let mut scores = vec![0.0; self.lengths.len()];
         let mut s_ref = 0.0;
+        // One bit per distinct indexed term, so a mask is a fixed-width value
+        // and no chunk allocates. This reads the terms, never the postings.
+        let bits = if collect {
+            distinct_terms(self, terms)
+        } else {
+            Vec::new()
+        };
+        let words = bits.len().div_ceil(BITS_PER_WORD);
+        let mut matched = MatchedTerms {
+            words,
+            chunks: vec![0; self.lengths.len() * words],
+        };
 
         for term in terms {
             let Some(id) = self.pool.lookup(term) else {
@@ -253,6 +289,10 @@ impl LexicalIndex {
             let idf = self.idf(meta.df);
             s_ref += idf;
 
+            let bit = bits
+                .iter()
+                .find(|(known, _)| *known == id)
+                .map(|(_, bit)| *bit);
             let start = meta.postings.0 as usize;
             let end = meta.postings.1 as usize;
             let Some(term_postings) = self.postings.get(start..end) else {
@@ -269,10 +309,71 @@ impl LexicalIndex {
                     continue;
                 };
                 *score += idf * tf * (K1 + 1.0) / denominator;
+                if let Some(bit) = bit {
+                    matched.set(posting.chunk as usize, bit);
+                }
             }
         }
 
-        (scores, s_ref)
+        (scores, s_ref, matched)
+    }
+}
+
+/// The distinct query terms `index` holds, in the order they first appear.
+///
+/// A term the index never saw takes no place, so the bit a term receives here
+/// is the bit `matched` sets for it.
+fn distinct_terms(index: &LexicalIndex, terms: &[&str]) -> Vec<(StringId, u32)> {
+    let mut seen: Vec<(StringId, u32)> = Vec::new();
+    for term in terms {
+        let Some(id) = index.pool.lookup(term) else {
+            continue;
+        };
+        if index.terms.get(id.as_usize()).is_none() {
+            continue;
+        }
+        if seen.iter().all(|(known, _)| *known != id) {
+            let bit = u32::try_from(seen.len()).unwrap_or(u32::MAX);
+            seen.push((id, bit));
+        }
+    }
+    seen
+}
+
+/// The terms each chunk matched, one bit per distinct query term.
+///
+/// Empty when the caller asked for scores only, so the default search path
+/// holds no term bookkeeping at all.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MatchedTerms {
+    /// Bits per chunk: `ceil(distinct indexed terms / 64)`. `0` when empty.
+    pub words: usize,
+    /// `chunk count * words` bits, chunk-major.
+    chunks: Vec<u64>,
+}
+
+impl MatchedTerms {
+    /// The bits one chunk set. Empty when nothing was collected.
+    #[must_use]
+    pub fn of(&self, chunk: usize) -> &[u64] {
+        if self.words == 0 {
+            return &[];
+        }
+        let start = chunk.saturating_mul(self.words);
+        match start.checked_add(self.words) {
+            Some(end) => self.chunks.get(start..end).unwrap_or(&[]),
+            None => &[],
+        }
+    }
+
+    /// Sets one term's bit for one chunk. An out-of-range index sets nothing.
+    fn set(&mut self, chunk: usize, bit: u32) {
+        let word = bit as usize / BITS_PER_WORD;
+        let shift = bit % BITS_PER_WORD as u32;
+        let index = chunk.saturating_mul(self.words).saturating_add(word);
+        if let Some(slot) = self.chunks.get_mut(index) {
+            *slot |= 1_u64 << shift;
+        }
     }
 }
 
@@ -570,6 +671,57 @@ mod tests {
         assert!(scores[0] > 0.0);
         // tf = 0 for chunk 1: a constant zero, not a very small score.
         assert!((scores[1] - 0.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_masks_name_the_distinct_terms_in_query_order() {
+        // Two chunks: the first holds both terms, the second holds one.
+        let index = LexicalIndex::build(&["cache store", "store"]);
+        let (_, _, matched) = index.score_query_matched(&["cache", "store"], true);
+
+        assert_eq!(matched.words, 1, "two terms, one word");
+        assert_eq!(count(matched.of(0)), 2, "both terms");
+        assert_eq!(count(matched.of(1)), 1, "store only");
+
+        // A repeat keeps its bit, and an absent term takes none.
+        let (_, _, repeated) =
+            index.score_query_matched(&["cache", "cache", "missing", "store"], true);
+        assert_eq!(repeated.words, 1, "two indexed terms, two bits");
+        assert_eq!(count(repeated.of(0)), 2);
+        assert_eq!(count(repeated.of(1)), 1);
+    }
+
+    #[test]
+    fn collecting_no_masks_changes_no_score() {
+        let index = LexicalIndex::build(&["cache store", "store cache", "cache"]);
+        let terms = ["cache", "store", "missing"];
+        let (quiet, quiet_ref) = index.score_query(&terms);
+        let (loud, loud_ref, matched) = index.score_query_matched(&terms, true);
+
+        assert_eq!(quiet, loud, "the mask costs no score");
+        assert!((quiet_ref - loud_ref).abs() < 1e-12);
+        assert_eq!(matched.words, 1);
+
+        let (_, _, none) = index.score_query_matched(&terms, false);
+        assert_eq!(none.words, 0, "no collection, no words");
+        assert!(none.of(0).is_empty(), "no collection, no masks");
+    }
+
+    #[test]
+    fn a_wide_query_uses_one_word_per_sixty_four_terms() {
+        let wide: String = (0..65).map(|i| format!("term{i} ")).collect();
+        let index = LexicalIndex::build(&[wide.as_str()]);
+        let terms: Vec<String> = (0..65).map(|i| format!("term{i}")).collect();
+        let borrowed: Vec<&str> = terms.iter().map(String::as_str).collect();
+
+        let (_, _, matched) = index.score_query_matched(&borrowed, true);
+        assert_eq!(matched.words, 2, "65 terms need two words");
+        assert_eq!(count(matched.of(0)), 65);
+    }
+
+    /// The number of distinct terms a mask sets.
+    fn count(bits: &[u64]) -> usize {
+        bits.iter().map(|word| word.count_ones() as usize).sum()
     }
 
     #[test]
