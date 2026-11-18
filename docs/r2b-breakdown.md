@@ -7,6 +7,15 @@
 >
 > **Done when:** the stale document that ranks first for two of three real questions stops
 > winning. The rule below decides whether that is the date rule, the timeless rule, or neither.
+>
+> **Amended 2026-11-18 (R2b-4).** R2b-1 to R2b-3 are closed: the date rule and the `age` mode
+> shipped, and the calibration kept today's setting. The calibration also found the real lever:
+> authority, 1.50 against 1.00, with the word match 48% the other way (§12 R2b-3). This amendment
+> adds the authority sweep, its rows, its rule, and the close. §5, §7 and §8 gain a subsection
+> each. The old text stays as history: it is not rewritten.
+>
+> **Review posture: fast.** One round per PR. P0 and P1 resolve in the same PR. P2 becomes debt
+> with an owner and a reviewable date.
 
 **Words used here.** **Undated**: a document whose `date` resolves to nothing. **Argmax**: a
 document's score is its best chunk's. **Canary**: a question whose answer must not move.
@@ -47,6 +56,9 @@ questions. It wins with lexical 0.367 against a rival's 0.545. Two causes stack:
    mode; the default stays `median`.
 4. **The measurement.** Four rows: today, C, B and B+C, with A already shipped. The rule is in §7.
 5. **The record.** Which combination shipped, which was reverted, and the numbers that decided.
+6. **Candidate D — compress authority.** Move `[authority] decision` down and the answering
+   document's type up, by config alone, and measure each row. This is the lever R2b-3 named, and
+   it is the only lever left in this milestone. Rows and rule: §7.1.
 
 ### 0.2 Not in scope
 
@@ -188,6 +200,13 @@ recorded in the phase log.
 | R2b-8 | `format_version` moves to 7 | A stored date's meaning changed: an old index keeps the old dates because no trigger fires, while `scan` re-parses, so the two can disagree |
 | R2b-9 | A stem date feeds decay and identity, never `effective_from` | A date in a name can be a deadline, not an authored date; anchoring valid time to it can drop a document out of `current` |
 | R2b-10 | C is a config default, so it needs no code | The half-life is data; only the default and the SPEC sentence change |
+| R2b-11 | The authority sweep changes one setting per row | A row that moves two settings cannot say which one moved the rank |
+| R2b-12 | A shipped weight is a default, not a corpus exception | A weight that names one document or one folder does not generalise (R2b-7) |
+| R2b-13 | The canaries decide C, and they also gate D | A rank gain that costs a canary is not a gain: the sweep must not trade an answer for a rank |
+| R2b-14 | A second round runs only on the grid in §7.1 | A row chosen after the numbers are seen is not a measurement, it is a preference |
+| R2b-15 | The close grades the three real questions again, whatever the verdict | A verdict with no fresh case number is a claim, not evidence |
+| R2b-16 | An `[authority]` row needs no rebuild | The section is read per call and sits outside the config hash, so a weight reaches the next query; the earlier text that said "index time" was wrong |
+| R2b-17 | C2 is a guardrail on this corpus, not evidence for the sweep | Every document here resolves to `spec`, so neither row key reaches a score, and the packet reads the same at every row |
 
 ## 5. Phases
 
@@ -227,6 +246,52 @@ plumbing if needed), `tests/scoring_decay.rs`, `janus.toml` (a commented key).
 
 **Accept.** The rule's verdict is applied, and the losing numbers are written down.
 
+### Phase 5 — the authority sweep (R2b-5)
+
+**Files.** `docs/r2b-breakdown.md` only: the rows table in §12 R2b-5.
+
+**Build.** No code and no config change. Seven rows of `[authority]` on a copy of each corpus,
+run on the four instruments of §7, graded by the rule in §7.1.
+
+**Tests.** None. The measured numbers are the deliverable.
+
+**Accept.** Every row has a number per §7.1, the instrument is named per column, and the verdict
+follows from the rule as written.
+
+**Split seam.** The private corpus first; the repository packet second. Both land in one record.
+
+### Phase 6 — ship or refuse the weights (R2b-6)
+
+**Files.** `src/config.rs` (the default table), `janus.toml`, `SPEC.md` §6.6, the config tests that
+pin a default weight, the three `tests/snapshots/golden_search__*.snap` files whose results are all
+`type: decision`, `docs/r2b-breakdown.md`.
+
+**Build.** The chosen row becomes the default: the code table, the corpus config and the SPEC
+sentence move in one PR. A refusal changes no setting, and the PR records why.
+
+**Tests.** One test pins every shipped weight, derived by hand. A re-blessed snapshot is allowed
+only with its three new scores recorded in §12 R2b-6. `cargo test --all-targets` must stay green.
+
+**Accept.** A shipped weight is visible in the `type_authority` field of `search --json --explain`
+for a fixture of each changed type, and no other default moved. `scan --json` carries no weight and
+is not the check.
+
+**Split seam.** The code table and its test first; the SPEC sentence second.
+
+### Phase 7 — the close (R2b-7)
+
+**Files.** `docs/r2b-breakdown.md` §8.1 and §12.
+
+**Build.** Re-run the three real questions at the merged build, grade them again, and fill one
+number per row of §8.1.
+
+**Tests.** None added. The gates still run.
+
+**Accept.** Every row of §8.1 carries a number and the command or instrument that produced it. A
+missed row says why, and names who closes it.
+
+**Split seam.** None. The close is one record.
+
 ## 6. Cross-cutting requirements
 
 - The gates of `AGENTS.md`.
@@ -263,6 +328,52 @@ packet's top-1, then the repository packet's top-1**. On an exact tie, the small
 which prefers a config default over code. If no row is admissible, keep today's setting and say
 so.
 
+### 7.1 The authority sweep's rows (fixed before the numbers)
+
+One setting moves per row (R2b-11), measured against that corpus's own `janus.toml`. Rows A1 to A3
+move `[authority] decision` down, with everything else fixed. Rows A4 to A6 move `[authority]
+finding` up, with `decision` fixed: `finding` is the type of the document that answers the case, and
+the private corpus sets it to 1.00 while the repository default is 1.10. So A4 changes nothing on
+the repository copy, and the record says so.
+
+| row | `decision` | `finding` | settings changed |
+|---|---|---|---|
+| A0 today | as shipped | as shipped | 0 |
+| A1 | 1.30 | as shipped | 1 |
+| A2 | 1.20 | as shipped | 1 |
+| A3 | 1.10 | as shipped | 1 |
+| A4 | as shipped | 1.10 | 1 in the private corpus, 0 in the repository |
+| A5 | as shipped | 1.20 | 1 |
+| A6 | as shipped | 1.30 | 1 |
+
+**Round one is those seven rows.** If no row **is admissible**, round two is allowed, and it is this
+exact grid and nothing else (R2b-14): `decision` 1.10 with `finding` 1.10, 1.20 and 1.30. A
+round-two row changes two settings in the private corpus and one in the repository, so it loses every
+tie.
+
+**Instruments per row.** The case (`--intent current`, rank and `final` of the answering document),
+the private packet, the five canaries, the repository packet and p50. The private packet and the
+canaries are measured in the private project; the repository packet is measured on a copy of this
+repository. `[authority]` is read per call and sits outside the config hash (R2b-16), so a weight
+reaches the next query with no rebuild. The sweep's runs rebuilt per row before this was known,
+which cost time and changed nothing.
+
+**C2 cannot reject a row of this sweep (R2b-17).** This repository holds 22 documents, every one
+resolved to `spec`, because `[paths]` types the plan files and `tests/fixtures/**` is excluded. No
+row key reaches a document, so the packet's numbers read the same at every row. C2 still runs, as a
+guardrail against a regression, and it is recorded as a guardrail, not as evidence that a row won.
+The third ordering key is a constant for the same reason.
+
+The **rule** is §7's, unchanged: C1, C2, C3, C4, then the order Q3 rank, private top-1, repository
+top-1, settings changed (R2b-13, R2b-11). **A last key, fixed here:** on a dead tie, the row that
+moves `decision` wins over the row that moves `finding`, because the case's gap is a top weight that
+every decision carries; between two rows on the same axis the value nearer today wins, so A1 beats
+A2 beats A3 and A4 beats A5 beats A6; `today` beats every row.
+
+**What ships.** A chosen row becomes the default, not a corpus exception (R2b-12): the code table,
+`janus.toml` and SPEC §6.6 move together in one PR. A corpus that pins its own value keeps that
+value; the plan names it as an owner action, never as a repository edit.
+
 **The tie-break the R2b-3 run exposed.** `B` against `B+C` tied on all three keys, and both are
 config-only, so "prefers a config default over code" could not separate them. The rule is now: on
 an exact tie the row that changes **fewer settings** wins, and `today` beats any change. So `B`
@@ -294,6 +405,32 @@ not improve (§12 R2b-3).
 9. Retrieval claims: **3**, one per instrument, each with its number. **Met:** §12 R2b-3 records
    the packet, the canaries and the case.
 
+### 8.1 Definition of done — the authority sweep's rows
+
+This table supersedes §8's rows for the close. §8 stays as the R2b-3 record. Each row carries the
+number the close fills.
+
+| # | condition | the number |
+|---|---|---|
+| 1 | The rule is applied as written, and the chosen row ships or today's setting is kept | the row id, or `today` |
+| 2 | The Q3 answering document reaches the top three, and its rank is recorded either way | rank, and `final` |
+| 3 | Guardrail: the repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 | x/10 and y/10 |
+| 4 | The private packet is recorded beside row 3, and never gates a row | x/10 and y/10 |
+| 5 | All five canaries stay in the top three | n at rank ≤ 3 |
+| 6 | The held-out five are graded once, after the choice | 5 grades, or the reason the row is missed |
+| 7 | Guardrail: p50 stays under 300 ms | milliseconds, and the corpus |
+| 8 | `format_version` stays 7, `api` stays 1, and no exit or error code is added or removed | 7 / 1 / 0 |
+| 9 | `cargo doc --no-deps` gives 0 warnings | 0 |
+| 10 | Every retrieval claim names its instrument and its denominator | 3 instruments, 4 numbers |
+
+**Row 3 is a guardrail, not a target.** §7.1 explains why this corpus cannot move it (R2b-17).
+**Row 8's third number counts codes, not lines.** Phase 6 may add a line to the default table; a
+`format_version`, an `api` version and a code list are what must not move.
+
+**Row 6 is an input the milestone cannot supply.** The five questions come from the owner. If no
+readable record of them exists, the row is recorded as missed, and the open item is "the owner
+supplies the five questions". No work in this milestone invents them.
+
 ## 9. PR plan and size budget
 
 | phase | logic ceiling | estimate | test ceiling | estimate |
@@ -301,6 +438,12 @@ not improve (§12 R2b-3).
 | R2b-1 date detection | 250 | ~180 | 350 | ~220 |
 | R2b-2 the `age` mode | 150 | ~100 | 250 | ~150 |
 | R2b-3 calibration | 100 | ~60 | 150 | ~100 |
+| R2b-4 the sweep amendment | 0 | 0 | 0 | 0 |
+| R2b-5 the sweep's record | 0 | 0 | 0 | 0 |
+| R2b-6 ship or refuse the weights | 60 | ~30 | 120 | ~60 |
+| R2b-7 the close | 0 | 0 | 0 | 0 |
+
+R2b-4, R2b-5 and R2b-7 are Markdown only, so they are reported and not budgeted.
 
 Each phase names its split seam and splits before its ceiling.
 
@@ -310,7 +453,9 @@ Each phase names its split seam and splits before its ceiling.
 2. **§16.1.** Add `undated = "age"` and `undated_age_days`.
 3. **§11.** Add R2b between R2 and M8.
 4. **§7.2.** Name the `age` mode in the undated sentence.
-5. **§8.3.** `format_version` is **7**, applied here (R2b-8). R2b-1 changed what a stored date
+5. **§6.6.** Only if a row ships: the authority table's two changed rows, and one sentence that
+   states why the gap between a choice and the evidence for it is smaller than it was.
+6. **§8.3.** `format_version` is **7**, applied here (R2b-8). R2b-1 changed what a stored date
    means and no trigger fires: the file bytes and the four hashed config sections are unchanged,
    so an old index keeps the date it stored while `scan` re-parses. The constant and one sentence
    in §8.3 land together, and the next `index` rebuilds once.
