@@ -681,7 +681,14 @@ relevance  = blend · title_boost                         ∈ [0, 2]
 authority  = AUTHORITY[type] · STATUS_FACTOR[status]
 decay      = exp(−ln(2) · age_days / half_life_days)     = 1.0 if timeless or half_life ≤ 0
                                                         or if the document has no age (§6.3)
-final      = relevance · authority · decay
+corpus     = search.archived_weight for an archived row, 1.0 otherwise
+aggregate  = clamp(factor(mode), 1.0, 1.25)              mode = [scoring] aggregate, default "max"
+             factor("max") = 1
+             factor("max_plus_top") = 1 + λ · (top[1] + top[2]) / (2 · top[0])
+             λ = [scoring] top_weight, default 0.10
+             factor("coverage") = 1 + μ · coordination / total
+             μ = [scoring] coverage_weight, default 0.15
+final      = relevance · authority · decay · corpus · aggregate
 ```
 
 - **Admission is `relevance > 0`.** A chunk is a candidate when `relevance > 0`, not when `lexical > 0`, so a semantic-only match can enter the result set. At α = 0 the two rules coincide, which is what keeps the lexical path unchanged.
@@ -696,11 +703,15 @@ final      = relevance · authority · decay
 - **Scope is a filter, never a weight.** Similarity cannot separate two orgs' otherwise-similar documents; only a hard filter can (§6.12).
 - When multiple corpora are explicitly queried, `final` is multiplied by `search.archived_weight` and the corpus name is reported per result. Primary-only queries apply no corpus weight.
 - Vectors are L2-normalized at index time, so cosine is a dot product.
-- A doc's score is the max over its chunks; the returned chunk is the argmax. (No document-level score aggregation in v1.)
+- **A document's score is its argmax chunk's score by default**; the returned chunk is the argmax.
+  `[scoring] aggregate` selects the mode. `"max"` is the default and takes the argmax alone.
+  `"max_plus_top"` and `"coverage"` lift `final` by a factor in `[1.0, 1.25]`, so a non-`max` mode
+  cannot change a score by more than 25%. The calibration measured `max` best, so it stays the
+  shipped default.
 - Optional MMR-style diversity pass (`--diversity 0.3`, default off) to avoid five chunks of the same doc.
 - Ties break by `final`, then `date` desc, then `chunk_id`; for documents the order is completed by `DocId` asc and then `rel_path` asc (a `ChunkId` excludes the document, so two documents can otherwise tie on every listed key), and within one document by `chunk_id` then the occurrence's `ordinal`. The extra keys only order hits the first three leave tied.
 
-**Hard requirement:** `score()` is a pure function with a `DecayBasis` (which carries `today` and the corpus median) and config as inputs. Its tests are table-driven and cover: decay monotonicity (`age↑ ⇒ decay↓`), authority ordering, status gating, α endpoints, future dates, missing dates under both `[decay] undated` rules, the corpus median, and `timeless` override. Property tests with `proptest` assert `final ≥ 0`, `relevance ≤ 2.0` and `final ≤ 1.5 · 1.0 · 1.0 · 2.0`.
+**Hard requirement:** `score()` is a pure function with a `DecayBasis` (which carries `today` and the corpus median) and config as inputs. Its tests are table-driven and cover: decay monotonicity (`age↑ ⇒ decay↓`), authority ordering, status gating, α endpoints, future dates, missing dates under both `[decay] undated` rules, the corpus median, and `timeless` override. Property tests with `proptest` assert `final ≥ 0`, `relevance ≤ 2.0`, `final ≤ 1.5 · 1.0 · 1.0 · 2.0` before the aggregate factor, and `final ≤ 1.5 · 1.0 · 1.0 · 2.0 · 1.25` after it.
 
 **Two independent layers, not alternatives.** `fastembed` provides the *semantic* vector (M4); BM25 provides the *lexical* signal (M3). Neither replaces the other:
 

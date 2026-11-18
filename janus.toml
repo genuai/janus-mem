@@ -139,6 +139,12 @@ overlap = 0.15
 # 0.0 disables the boost and reproduces the pre-boost ranking.
 title_boost = 1.0
 
+# How a document's chunks combine: `max` (the argmax chunk alone),
+# `max_plus_top`, or `coverage`. The calibration measured `max` best on nine
+# settings. The other two modes lift a score by at most 25%, and that could not
+# close the measured 33.3% gap. The built-in default is the same.
+aggregate = "max"
+
 [embedding]
 enabled = true
 model = "AllMiniLML6V2"
