@@ -412,16 +412,29 @@ number the close fills.
 
 | # | condition | the number |
 |---|---|---|
-| 1 | The rule is applied as written, and the chosen row ships or today's setting is kept | the row id, or `today` |
-| 2 | The Q3 answering document reaches the top three, and its rank is recorded either way | rank, and `final` |
-| 3 | Guardrail: the repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 | x/10 and y/10 |
-| 4 | The private packet is recorded beside row 3, and never gates a row | x/10 and y/10 |
-| 5 | All five canaries stay in the top three | n at rank ≤ 3 |
-| 6 | The held-out five are graded once, after the choice | 5 grades, or the reason the row is missed |
-| 7 | Guardrail: p50 stays under 300 ms | milliseconds, and the corpus |
-| 8 | `format_version` stays 7, `api` stays 1, and no exit or error code is added or removed | 7 / 1 / 0 |
-| 9 | `cargo doc --no-deps` gives 0 warnings | 0 |
-| 10 | Every retrieval claim names its instrument and its denominator | 3 instruments, 4 numbers |
+| 1 | The rule is applied as written, and the chosen row ships or today's setting is kept | **`today`**: 0 of 10 rows admissible, so no setting moved |
+| 2 | The Q3 answering document reaches the top three, and its rank is recorded either way | **Not met.** Rank 25, `final` 0.4132. R2b-3 recorded rank 25 and 0.4132; the plan's first draft recorded 19 on 2,575 documents. Ten rows did not move it past 9 |
+| 3 | Guardrail: the repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 | **Held.** 4/10 and 9/10 on all seven round-one rows |
+| 4 | The private packet is recorded beside row 3, and never gates a row | **3/10 and 6/10** at every row except `finding = 1.30`, where top-3 fell to 5 |
+| 5 | All five canaries stay in the top three | **5 of 5 at rank 1** at all ten rows |
+| 6 | The held-out five are graded once, after the choice | **Missed.** No record of the five questions exists in the project tree, the state directory or the git history. The owner must supply them |
+| 7 | Guardrail: p50 stays under 300 ms | **158 to 164 ms** on the 2,578-document corpus; **6 ms** on the 22-document repository |
+| 8 | `format_version` stays 7, `api` stays 1, and no exit or error code is added or removed | **7 / 1 / 0** |
+| 9 | `cargo doc --no-deps` gives 0 warnings | **0** |
+| 10 | Every retrieval claim names its instrument and its denominator | **3 instruments, 4 numbers**: the case (rank, `final`), the repository packet (4/10, 9/10), the private packet (3/10, 6/10) |
+
+**The milestone's goal is not met.** The stale document still ranks first, at rank 25. Two causes
+were tested and both are ruled out by measurement: decay (R2b-3) and authority (R2b-5). What is
+left is relevance: the case's `final` rose 0.4132 to 0.5372 while its rank moved 25 to 9, and the
+document above it rose with it. No lever in this milestone touches relevance. §11 names what comes
+next.
+
+**The three real questions, re-run 2026-11-18.** Q3: rank **25**, `final` **0.4132**. Q1: rank
+**2**, grade **B**, from A in the R2b-3 record; the corpus gained two documents since, and the
+rank-1 document is now a dated journal entry, so the plan moved down one place and the grade
+dropped one letter. That is corpus drift, not a ranking change: nothing shipped. Q2: **not
+re-run.** No record of the question or its expected document exists, so its R2b-3 grade C stands
+unverified.
 
 **Row 3 is a guardrail, not a target.** §7.1 explains why this corpus cannot move it (R2b-17).
 **Row 8's third number counts codes, not lines.** Phase 6 may add a line to the default table; a
@@ -466,6 +479,9 @@ Each phase names its split seam and splits before its ceiling.
 - **The funnel document** is a corpus task: one document should state the funnel under its own
   name. That is writing, not code, and it belongs to the vault owner.
 - **Embeddings** stay parked until the wording count reaches three in ten.
+- **The next candidate is relevance**, because authority and decay are both ruled out on the same
+  case (R2b-3, R2b-5). Not started. The held-out five and Q2's missing record are the owner's
+  inputs to it.
 
 ## 12. Implementation logs
 
@@ -604,3 +620,20 @@ was admitted either.
 **Size.** logic 0 / 0, tests 0 / 0. Markdown only; this record is the deliverable.
 
 **Not done here.** The close: the three real questions, §8.1's numbers, and the held-out row.
+
+### R2b-7 — the close
+
+**Closed.** §8.1 records one verdict (`today`), one target missed (the Q3 case at rank 25), one row
+missed for a missing input (the held-out five), and every guardrail held. No row was admissible, so
+no setting moved.
+
+**What the milestone proved.** Decay and authority are both ruled out on the same case, so the gap
+is relevance. Two levers were tested and both were ruled out. At `today` the case's `final` is
+0.4132; the best row lifted it to 0.5372 and still left the case at rank 9.
+
+**What ships.** Nothing. `janus.toml`, `src/config.rs` and SPEC §6.6 are byte-identical to
+`f88bbb5`. No migration, no `format_version` move, no API change.
+
+**Size.** logic 0 / 0, tests 0 / 0. Markdown only.
+
+**Not done here.** The next milestone. This record does not start one.
