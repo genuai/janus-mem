@@ -1038,6 +1038,13 @@ fn provenance_vault() -> tempfile::TempDir {
         .unwrap();
     }
 
+    // A full date inside a stem, past a prefix that declares none (R2b-1).
+    fs::write(
+        root.join("audit-2026-11-11.md"),
+        "---\ntitle: Audit\ntags: [dated]\n---\n\nprobe\n",
+    )
+    .unwrap();
+
     // Folder dates at all three precisions.
     for (folder, file) in [
         ("2025.07.08_folder", "day.md"),
@@ -1089,6 +1096,10 @@ fn every_result_names_the_rung_that_produced_its_date() {
             "folder_month".to_owned(),
         ),
         ("2025_folder/year.md".to_owned(), "folder_year".to_owned()),
+        (
+            "audit-2026-11-11.md".to_owned(),
+            "filename_inner".to_owned(),
+        ),
         ("frontmatter.md".to_owned(), "frontmatter".to_owned()),
         ("undated.md".to_owned(), "absent".to_owned()),
     ]);
@@ -1134,7 +1145,9 @@ fn the_undated_note_counts_only_returned_results() {
             "probe", "--intent", "history", "--tags", "dated", "--limit", "20",
         ],
     );
-    assert_eq!(date_sources(&dated).len(), 7, "{dated}");
+    // Eight documents carry a date: frontmatter, four file-name rungs, and three
+    // folder rungs.
+    assert_eq!(date_sources(&dated).len(), 8, "{dated}");
     assert!(
         !dated["notes"]
             .as_array()

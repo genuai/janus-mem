@@ -679,7 +679,7 @@ fn case_3_1_the_metadata_numbers_reconcile_on_a_small_vault() {
     assert_eq!(metadata["by_source"]["frontmatter"], 1);
     assert_eq!(metadata["by_source"]["filename"], 1);
     assert_eq!(metadata["by_source"]["absent"], 1);
-    assert_eq!(by_source.len(), 10, "every source, at zero if unused");
+    assert_eq!(by_source.len(), 11, "every source, at zero if unused");
     assert_eq!(report["api"], 1, "the metadata block is additive");
 
     // Case 3.3: one human line, from the same count. 1 of 3 undated is 33%.

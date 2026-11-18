@@ -656,3 +656,243 @@ fn case_2_4_the_shipped_default_is_median_and_none_is_one_line_away() {
     );
     assert_eq!(undated_decay(opt_in.path(), &p8_options("cache")), 1.0);
 }
+
+// ─────────────── R2b-1: a full date inside a file stem (§3.1) ───────────────
+
+/// Every document's `(rel_path, date, date_source)`, sorted, as the report
+/// prints it. Written by hand in each test, so a rule change must be intended.
+fn date_rows(root: &Path) -> Vec<(String, Option<String>, String)> {
+    let report = scan_json(root, &[]);
+    let mut rows: Vec<(String, Option<String>, String)> = report["docs"]
+        .as_array()
+        .expect("docs")
+        .iter()
+        .map(|document| {
+            (
+                document["rel_path"].as_str().expect("rel_path").to_owned(),
+                document["date"].as_str().map(str::to_owned),
+                document["date_source"]
+                    .as_str()
+                    .expect("date_source")
+                    .to_owned(),
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// The rows a test expects, from `(path, date, source)` triples it wrote.
+fn rows_of(triples: &[(&str, Option<&str>, &str)]) -> Vec<(String, Option<String>, String)> {
+    let mut rows: Vec<(String, Option<String>, String)> = triples
+        .iter()
+        .map(|(path, date, source)| {
+            (
+                (*path).to_owned(),
+                date.map(str::to_owned),
+                (*source).to_owned(),
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+#[test]
+fn case_1_1_a_prefix_date_keeps_its_value_and_its_source() {
+    // The prefix ladder is not touched. Each shape keeps the source it had
+    // before the stem rule existed.
+    let vault = written(&[
+        ("2026-11-11-audit.md", "x"),
+        ("2026-11-audit.md", "x"),
+        ("2026-audit.md", "x"),
+        ("2026-q4-audit.md", "x"),
+    ]);
+
+    assert_eq!(
+        date_rows(vault.path()),
+        rows_of(&[
+            ("2026-11-11-audit.md", Some("2026-11-11"), "filename"),
+            ("2026-11-audit.md", Some("2026-11-01"), "filename_month"),
+            ("2026-audit.md", Some("2026-01-01"), "filename_year"),
+            ("2026-q4-audit.md", Some("2026-10-01"), "filename_quarter"),
+        ])
+    );
+}
+
+#[test]
+fn case_1_2_a_full_date_inside_a_stem_is_read_as_filename_inner() {
+    let vault = written(&[
+        ("audit-2026-11-11.md", "x"),
+        ("notes/quarterly-audit-2026-11-11.md", "x"),
+        // A multibyte stem must still be scanned at a character boundary.
+        ("überlegungen-2026-11-11.md", "x"),
+        // A stem date reads the same three separators the prefix rule reads.
+        ("audit_2026_11_11.md", "x"),
+        ("audit.2026.11.11.md", "x"),
+    ]);
+
+    assert_eq!(
+        date_rows(vault.path()),
+        rows_of(&[
+            ("audit-2026-11-11.md", Some("2026-11-11"), "filename_inner"),
+            (
+                "notes/quarterly-audit-2026-11-11.md",
+                Some("2026-11-11"),
+                "filename_inner"
+            ),
+            (
+                "überlegungen-2026-11-11.md",
+                Some("2026-11-11"),
+                "filename_inner"
+            ),
+            ("audit_2026_11_11.md", Some("2026-11-11"), "filename_inner"),
+            ("audit.2026.11.11.md", Some("2026-11-11"), "filename_inner"),
+        ])
+    );
+}
+
+#[test]
+fn case_1_3_the_last_full_date_in_a_stem_wins() {
+    // The two rows differ only in order, so "last" is read as position and not
+    // as the newest date. A later-but-older date still wins.
+    let vault = written(&[
+        ("audit-2026-11-11-final-2026-12-01.md", "x"),
+        ("audit-2026-12-01-final-2026-11-11.md", "x"),
+    ]);
+
+    assert_eq!(
+        date_rows(vault.path()),
+        rows_of(&[
+            (
+                "audit-2026-11-11-final-2026-12-01.md",
+                Some("2026-12-01"),
+                "filename_inner"
+            ),
+            (
+                "audit-2026-12-01-final-2026-11-11.md",
+                Some("2026-11-11"),
+                "filename_inner"
+            ),
+        ])
+    );
+}
+
+#[test]
+fn case_1_4_a_month_or_a_year_inside_a_stem_is_not_a_date() {
+    // Only a full date counts. A near miss stays a near miss: no fallback to
+    // the month, no partial day, no impossible day, no year outside 1970-2099.
+    let vault = written(&[
+        ("audit-2026-11.md", "x"),
+        ("audit-2026.md", "x"),
+        ("audit-2026-11-1.md", "x"),
+        ("audit-2026-11-11x.md", "x"),
+        // A token starts at a separator or at the start of the stem.
+        ("audit-x2026-11-11.md", "x"),
+        ("audit-2026-02-30.md", "x"),
+        ("audit-1969-11-11.md", "x"),
+    ]);
+
+    assert_eq!(
+        date_rows(vault.path()),
+        rows_of(&[
+            ("audit-2026-11.md", None, "absent"),
+            ("audit-2026.md", None, "absent"),
+            ("audit-2026-11-1.md", None, "absent"),
+            ("audit-2026-11-11x.md", None, "absent"),
+            ("audit-x2026-11-11.md", None, "absent"),
+            ("audit-2026-02-30.md", None, "absent"),
+            ("audit-1969-11-11.md", None, "absent"),
+        ])
+    );
+}
+
+#[test]
+fn case_1_5_the_folder_rules_are_unchanged_and_stay_below_the_stem() {
+    // A date inside a folder name is still not read, a prefix folder date is
+    // still read, and a stem date outranks a folder date because the stem rule
+    // sits above the folder rule in the ladder.
+    let vault = written(&[
+        ("archive-2026-11-11/plain.md", "x"),
+        ("2026-11-11/day.md", "x"),
+        ("2025-01-01/a-audit-2026-11-11.md", "x"),
+    ]);
+
+    assert_eq!(
+        date_rows(vault.path()),
+        rows_of(&[
+            ("archive-2026-11-11/plain.md", None, "absent"),
+            ("2026-11-11/day.md", Some("2026-11-11"), "folder"),
+            (
+                "2025-01-01/a-audit-2026-11-11.md",
+                Some("2026-11-11"),
+                "filename_inner"
+            ),
+        ])
+    );
+}
+
+#[test]
+fn case_1_6_a_declared_date_wins_over_a_date_in_the_stem() {
+    let vault = written(&[
+        ("audit-2026-11-11.md", "---\ndate: 2020-01-02\n---\nx\n"),
+        ("rejected-2026-11-11.md", "---\ndate: not-a-date\n---\nx\n"),
+    ]);
+
+    assert_eq!(
+        date_rows(vault.path()),
+        rows_of(&[
+            ("audit-2026-11-11.md", Some("2020-01-02"), "frontmatter"),
+            // The unreadable declared date falls through, as it did before.
+            (
+                "rejected-2026-11-11.md",
+                Some("2026-11-11"),
+                "filename_inner"
+            ),
+        ])
+    );
+}
+
+#[test]
+fn case_1_7_the_report_counts_the_new_source_and_reconciles() {
+    let vault = written(&[
+        ("audit-2026-11-11.md", "x"),
+        ("audit-2026-12-01.md", "x"),
+        ("audit-2026-11.md", "x"),
+        ("undated.md", "x"),
+    ]);
+    let report = scan_json(vault.path(), &[]);
+    let metadata = &report["metadata"];
+
+    // Two stem dates, and two documents with no date: a stem date and a bare
+    // month. `2026-11` inside a stem is not a date.
+    assert_eq!(metadata["dated"], 2, "{metadata}");
+    assert_eq!(metadata["undated"], 2, "{metadata}");
+    assert_eq!(metadata["by_source"]["filename_inner"], 2, "{metadata}");
+    assert_eq!(metadata["by_source"]["absent"], 2, "{metadata}");
+
+    // `dated + undated` is the document count, and the map sums to the same.
+    assert_eq!(
+        metadata["dated"].as_u64().expect("dated") + metadata["undated"].as_u64().expect("undated"),
+        4
+    );
+    let by_source = metadata["by_source"].as_object().expect("by_source");
+    assert_eq!(
+        by_source
+            .values()
+            .map(|count| count.as_u64().expect("count"))
+            .sum::<u64>(),
+        4
+    );
+
+    // The new key is present at zero when it never fires, so a reader never
+    // has to tell "no stem dates" from "this build does not count them".
+    let quiet = written(&[("audit-2026-11.md", "x")]);
+    let quiet_report = scan_json(quiet.path(), &[]);
+    let quiet_metadata = &quiet_report["metadata"];
+    assert_eq!(quiet_metadata["undated"], 1, "{quiet_metadata}");
+    assert_eq!(
+        quiet_metadata["by_source"]["filename_inner"], 0,
+        "{quiet_metadata}"
+    );
+}

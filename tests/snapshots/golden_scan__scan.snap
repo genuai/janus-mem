@@ -566,6 +566,7 @@ expression: json
     "by_source": {
       "absent": 1,
       "filename": 6,
+      "filename_inner": 0,
       "filename_month": 0,
       "filename_quarter": 0,
       "filename_year": 0,

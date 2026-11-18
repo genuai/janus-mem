@@ -199,6 +199,9 @@ pub enum DateSource {
     FilenameQuarter,
     /// Parsed from a quarter token in a folder name, first day of the quarter.
     FolderQuarter,
+    /// Parsed from a full `YYYY-MM-DD` inside a file stem, not at its start
+    /// (§6.3, R2b-1).
+    FilenameInner,
 }
 
 impl DateSource {
@@ -209,7 +212,7 @@ impl DateSource {
     /// count them". Frontmatter comes first because it is the strongest
     /// evidence; [`DateSource::None`] comes last because it is the absence of
     /// one.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Frontmatter,
         Self::Filename,
         Self::FilenameMonth,
@@ -219,6 +222,7 @@ impl DateSource {
         Self::FolderMonth,
         Self::FolderYear,
         Self::FolderQuarter,
+        Self::FilenameInner,
         Self::None,
     ];
 
@@ -236,6 +240,7 @@ impl DateSource {
             Self::None => "absent",
             Self::FilenameQuarter => "filename_quarter",
             Self::FolderQuarter => "folder_quarter",
+            Self::FilenameInner => "filename_inner",
         }
     }
 }
