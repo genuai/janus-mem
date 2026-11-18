@@ -10,13 +10,18 @@
 //! relevance = (alpha * semantic + (1 - alpha) * lexical) * title_boost
 //! authority = type_authority * status_factor            §6.6, §7.2
 //! decay     = exp(-ln2 * age_days / half_life_days)     or 1.0
-//! final     = relevance * authority * decay * corpus
+//! final     = relevance * authority * decay * corpus * aggregate
 //! ```
 //!
 //! `corpus` is `1.0` outside a workspace, and the workspace's `archived_weight`
 //! for a row from an archived corpus (M6b §2.4). It is one factor of `final`,
 //! applied by [`Breakdown::with_corpus`] after scoring, so a single corpus
 //! cannot change another's factors (§6.11).
+//!
+//! `aggregate` is `1.0` under the default [`Aggregate::Max`], which reproduces
+//! the argmax rule exactly. The other modes lift the row by a factor of at most
+//! [`AGGREGATE_CEILING`], so `final ≤ 3.0 * 1.25 = 3.75` (R2 plan §2.2).
+//! [`Breakdown::with_aggregate`] applies it after `corpus`.
 //!
 //! **Status is an inclusion rule, not a weight** (§3.2): [`rank_documents`]
 //! drops a document the intent excludes rather than scoring it zero.
@@ -256,7 +261,12 @@ pub struct Breakdown {
     /// report is byte-identical to the one before federation existed.
     #[serde(rename = "corpus", skip_serializing_if = "is_neutral")]
     pub corpus: f64,
-    /// `relevance * authority * decay * corpus`.
+    /// How the document's chunks combined: `1.0` under [`Aggregate::Max`], and
+    /// at most [`AGGREGATE_CEILING`] otherwise (R2 plan §2.2). Omitted from JSON
+    /// when it is `1.0`, so the default mode reports what it always did.
+    #[serde(rename = "aggregate", skip_serializing_if = "is_neutral")]
+    pub aggregate: f64,
+    /// `relevance * authority * decay * corpus * aggregate`.
     #[serde(rename = "final")]
     pub final_score: f64,
 }
@@ -269,6 +279,18 @@ impl Breakdown {
     #[must_use]
     pub fn with_corpus(mut self, factor: f64) -> Self {
         self.corpus = factor;
+        self.final_score *= factor;
+        self
+    }
+
+    /// Multiplies `final` by the document's aggregate factor and reports it
+    /// (R2 plan §2.2).
+    ///
+    /// The factor is per document and clamped before it arrives, so the
+    /// returned chunk stays its document's argmax.
+    #[must_use]
+    pub fn with_aggregate(mut self, factor: f64) -> Self {
+        self.aggregate = factor;
         self.final_score *= factor;
         self
     }
@@ -344,6 +366,119 @@ impl DocEvidence {
         self.top.sort_by(|a, b| b.total_cmp(a));
         self.top.truncate(EVIDENCE_TOP);
     }
+}
+
+/// How a document's chunks combine into its one row (R2 plan §2.2).
+///
+/// `max` is the argmax alone: today's rule, and the shipped default until a
+/// calibration selects another. The other two lift the row by a factor of at
+/// most [`AGGREGATE_CEILING`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Aggregate {
+    /// The argmax chunk alone. The default, and byte-identical to the rule
+    /// before the factor existed.
+    #[default]
+    Max,
+    /// The argmax, lifted by the document's next two chunks.
+    MaxPlusTop,
+    /// The argmax, lifted by the share of query terms the document matches.
+    Coverage,
+}
+
+impl Aggregate {
+    /// Every mode, in the order the documentation lists them.
+    pub const ALL: [Self; 3] = [Self::Max, Self::MaxPlusTop, Self::Coverage];
+
+    /// The config spelling.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Max => "max",
+            Self::MaxPlusTop => "max_plus_top",
+            Self::Coverage => "coverage",
+        }
+    }
+
+    /// Parses the config spelling; `None` means the value is not one of them.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.as_str() == raw.trim())
+    }
+}
+
+/// The largest factor any mode may apply (R2 plan §2.2).
+///
+/// The clamp keeps the score bound a constant: `final ≤ 3.0 * 1.25 = 3.75`.
+pub const AGGREGATE_CEILING: f64 = 1.25;
+
+/// Default weight of [`factor_top`] (R2 plan §2.2).
+pub const DEFAULT_TOP_WEIGHT: f64 = 0.10;
+
+/// Default weight of [`factor_coverage`] (R2 plan §2.2).
+pub const DEFAULT_COVERAGE_WEIGHT: f64 = 0.15;
+
+/// `1 + λ * (top[1] + top[2]) / (2 * top[0])`, clamped.
+///
+/// An absent entry is `0.0`, so a document with fewer than three chunks gains
+/// nothing from the entries it does not have. A zero `top[0]` or a weight that
+/// cannot lift a score returns the neutral `1.0`: a factor is never a division
+/// by zero.
+#[must_use]
+pub fn factor_top(top: &[f64], weight: f64) -> f64 {
+    let lead = top.first().copied().unwrap_or(0.0);
+    if lead <= 0.0 || !usable_weight(weight) {
+        return 1.0;
+    }
+    let rest = top.get(1).copied().unwrap_or(0.0) + top.get(2).copied().unwrap_or(0.0);
+    clamp_factor(1.0 + weight * rest / (2.0 * lead))
+}
+
+/// `1 + μ * coordination / total`, clamped.
+///
+/// A zero `total` or a zero `coordination` returns the neutral `1.0`, for the
+/// same reason as [`factor_top`].
+#[must_use]
+pub fn factor_coverage(coordination: usize, total: usize, weight: f64) -> f64 {
+    if total == 0 || coordination == 0 || !usable_weight(weight) {
+        return 1.0;
+    }
+    let share = coordination.min(total) as f64 / total as f64;
+    clamp_factor(1.0 + weight * share)
+}
+
+/// The factor one document's evidence earns under `mode` (R2 plan §2.2).
+#[must_use]
+pub fn aggregate_factor(
+    mode: Aggregate,
+    evidence: &DocEvidence,
+    top_weight: f64,
+    coverage_weight: f64,
+) -> f64 {
+    match mode {
+        Aggregate::Max => 1.0,
+        Aggregate::MaxPlusTop => factor_top(&evidence.top, top_weight),
+        Aggregate::Coverage => {
+            factor_coverage(evidence.coordination, evidence.total, coverage_weight)
+        }
+    }
+}
+
+/// Whether a configured weight is a finite positive number.
+///
+/// A weight that is not one cannot lift a score, so it leaves the factor
+/// neutral instead of producing a `NaN` that no bound could hold.
+fn usable_weight(weight: f64) -> bool {
+    weight.is_finite() && weight > 0.0
+}
+
+/// Keeps every factor in `[1.0, AGGREGATE_CEILING]`.
+fn clamp_factor(factor: f64) -> f64 {
+    if factor.is_nan() {
+        return 1.0;
+    }
+    factor.clamp(1.0, AGGREGATE_CEILING)
 }
 
 /// The corpus-relative facts an undated document's decay needs (§3.13, M5-17).
@@ -469,6 +604,7 @@ pub fn score(input: &ScoreInput<'_>) -> Breakdown {
         authority,
         decay,
         corpus: 1.0,
+        aggregate: 1.0,
         final_score: relevance * authority * decay,
     }
 }
@@ -922,6 +1058,120 @@ mod tests {
         assert_eq!(evidence.chunks, 1);
     }
 
+    // ────────────────────── the aggregate factor (R2 §2.2) ───────────────────
+
+    /// One row with the documented product, for the factor's own tests.
+    fn row(final_score: f64) -> Breakdown {
+        Breakdown {
+            semantic: 0.0,
+            lexical: 0.5,
+            relevance: 0.5,
+            title_boost: 1.0,
+            type_authority: 1.5,
+            status_factor: 1.0,
+            authority: 1.5,
+            decay: 1.0,
+            corpus: 1.0,
+            aggregate: 1.0,
+            final_score,
+        }
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() <= 1e-12 * a.abs().max(b.abs())
+    }
+
+    #[test]
+    fn case_2_2_the_top_factor_is_hand_derived() {
+        // 1 + 0.1 * (0.4 + 0.1) / (2 * 0.5) = 1.05.
+        let factor = factor_top(&[0.5, 0.4, 0.1], DEFAULT_TOP_WEIGHT);
+        assert!(close(factor, 1.05), "1.05, not {factor}");
+
+        // The row's final is the argmax final times that, at M6b-32's
+        // tolerance of 1e-12.
+        let lifted = row(0.75).with_aggregate(factor);
+        assert_eq!(lifted.aggregate, factor);
+        assert!(
+            close(lifted.final_score, 0.75 * 1.05),
+            "{}",
+            lifted.final_score
+        );
+    }
+
+    #[test]
+    fn case_2_3_the_coverage_factor_is_hand_derived() {
+        // 1 + 0.15 * 2 / 3.
+        let factor = factor_coverage(2, 3, DEFAULT_COVERAGE_WEIGHT);
+        assert!(close(factor, 1.1), "about 1.1, not {factor}");
+
+        let lifted = row(0.75).with_aggregate(factor);
+        assert!(close(lifted.final_score, 0.75 * factor));
+    }
+
+    #[test]
+    fn case_2_5_a_zero_input_gives_the_neutral_factor() {
+        assert_eq!(factor_top(&[0.0, 0.4, 0.1], DEFAULT_TOP_WEIGHT), 1.0);
+        assert_eq!(factor_top(&[], DEFAULT_TOP_WEIGHT), 1.0);
+        assert_eq!(factor_coverage(0, 3, DEFAULT_COVERAGE_WEIGHT), 1.0);
+        assert_eq!(factor_coverage(2, 0, DEFAULT_COVERAGE_WEIGHT), 1.0);
+    }
+
+    #[test]
+    fn a_one_chunk_document_gains_nothing_from_the_entries_it_lacks() {
+        assert_eq!(factor_top(&[0.9], DEFAULT_TOP_WEIGHT), 1.0);
+        // Two chunks use `top[1]` and treat `top[2]` as zero.
+        let two = factor_top(&[0.5, 0.25], DEFAULT_TOP_WEIGHT);
+        assert!(close(two, 1.0 + 0.1 * 0.25 / 1.0), "{two}");
+    }
+
+    #[test]
+    fn every_factor_is_clamped_to_the_ceiling() {
+        // 1 + 0.1 * 2.0 / 0.2 = 2.0 before the clamp.
+        assert_eq!(
+            factor_top(&[0.1, 1.0, 1.0], DEFAULT_TOP_WEIGHT),
+            AGGREGATE_CEILING
+        );
+        // A weight of 1.0 on a full share is 2.0 before the clamp.
+        assert_eq!(factor_coverage(3, 3, 1.0), AGGREGATE_CEILING);
+        // A weight that cannot lift a score leaves the factor neutral.
+        for weight in [-0.1, 0.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(factor_top(&[0.5, 0.4, 0.1], weight), 1.0, "{weight}");
+            assert_eq!(factor_coverage(2, 3, weight), 1.0, "{weight}");
+        }
+    }
+
+    #[test]
+    fn the_mode_selects_the_factor_and_max_is_neutral() {
+        let mut evidence = DocEvidence::new(3, 1);
+        evidence.observe(0.5, &[0b001]);
+        evidence.observe(0.4, &[0b010]);
+        evidence.observe(0.1, &[0b100]);
+        let weights = (DEFAULT_TOP_WEIGHT, DEFAULT_COVERAGE_WEIGHT);
+
+        assert_eq!(
+            aggregate_factor(Aggregate::Max, &evidence, weights.0, weights.1),
+            1.0
+        );
+        assert_eq!(
+            aggregate_factor(Aggregate::MaxPlusTop, &evidence, weights.0, weights.1),
+            factor_top(&[0.5, 0.4, 0.1], weights.0)
+        );
+        assert_eq!(
+            aggregate_factor(Aggregate::Coverage, &evidence, weights.0, weights.1),
+            factor_coverage(3, 3, weights.1)
+        );
+    }
+
+    #[test]
+    fn every_mode_parses_and_prints_its_own_spelling() {
+        for mode in Aggregate::ALL {
+            assert_eq!(Aggregate::parse(mode.as_str()), Some(mode));
+        }
+        assert_eq!(Aggregate::parse(" max "), Some(Aggregate::Max));
+        assert_eq!(Aggregate::parse("median"), None);
+        assert_eq!(Aggregate::default(), Aggregate::Max);
+    }
+
     // ───────────────────────────── the §3.2 table ────────────────────────────
 
     /// One §3.2 row: `(intent, include_superseded, decay)` and five cells.
@@ -1043,6 +1293,7 @@ mod tests {
             authority: 1.5,
             decay: 1.0,
             corpus: 1.0,
+            aggregate: 1.0,
             final_score: 0.75,
         };
         assert_eq!(scored, expected);
@@ -1612,6 +1863,7 @@ mod tests {
                 authority: 1.0,
                 decay: 1.0,
                 corpus: 1.0,
+                aggregate: 1.0,
                 final_score,
             },
             chunk_id: chunk_id(chunk),
@@ -1879,6 +2131,28 @@ mod tests {
             prop_assert!(breakdown.title_boost.is_finite() && breakdown.title_boost <= 2.0);
             prop_assert!(breakdown.decay.is_finite() && breakdown.decay <= 1.0);
             prop_assert!(breakdown.authority.is_finite() && breakdown.authority <= 1.5);
+        }
+
+        /// The second bound (R2 plan §2.2). `score()` never sees the factor, so
+        /// the post-aggregation row is checked against `3.0 * 1.25`.
+        #[test]
+        fn an_aggregated_row_stays_bounded(
+            relevance in 0.0f64..=2.0,
+            authority in 0.0f64..=1.5,
+            decay in 0.0f64..=1.0,
+            corpus in 0.0f64..=1.0,
+            factor in 1.0f64..=AGGREGATE_CEILING,
+        ) {
+            let aggregated = Breakdown {
+                final_score: relevance * authority * decay * corpus,
+                ..row(0.0)
+            }
+            .with_corpus(corpus)
+            .with_aggregate(factor);
+
+            prop_assert!(aggregated.final_score >= 0.0);
+            prop_assert!(aggregated.final_score <= 3.0 * AGGREGATE_CEILING);
+            prop_assert!(aggregated.final_score.is_finite());
         }
     }
 }
