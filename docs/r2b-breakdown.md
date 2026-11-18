@@ -539,3 +539,68 @@ unread until after the choice.
 makes evidence: it never admits or rejects a row. C2 grades the repository packet,
 `tests/eval/repo-ten.jsonl`, on top-1 ≥ 4/10 and top-3 ≥ 9/10. No bar was missed here, and no
 number in this record reads as a C2 grade.
+
+### R2b-5 — the authority sweep
+
+**Verdict: `today`.** No row was admissible. C1 failed on all ten rows, and the best case rank
+reached 9. §7's fallback applies: keep today's setting.
+
+**Measured.** A copy of the private corpus: **2,578 documents**, 34,034 chunks, cold index
+5,457 ms. The repository packet ran on a copy of this repository: **22 documents**, 1,116 chunks,
+cold index 117 ms, p50 6 ms, and its one miss sits at rank 5, 0.003 behind rank 4. Each row set one
+`[authority]` value, and `--explain` proved it in force before grading. Ten rows ran: the seven of
+round one (§7.1, A0 to A6), then three of round two (G1 to G3), which R2b-14 allows only because no
+round-one row was admissible. `[authority]` is read per call and sits outside the config hash, so a
+row needs no rebuild (R2b-16).
+
+**The rows.** The packet column is the private packet, `top-1 / top-3`. The case columns are the Q3
+answering document under `--intent current`: its rank and its `final`. Rank-1 `final` is the score
+of the document one place above it.
+
+| row | decision / finding | private packet | canaries | case rank | case final | rank-1 final | p50 |
+|---|---|---|---|---|---|---|---|
+| A0 today | 1.50 / 1.00 | 3 / 6 | 5 at rank 1 | 25 | 0.4132 | 0.5510 | 163 ms |
+| A1 | 1.30 / 1.00 | 3 / 6 | 5 at rank 1 | 25 | 0.4132 | 0.4775 | 158 ms |
+| A2 | 1.20 / 1.00 | 3 / 6 | 5 at rank 1 | 25 | 0.4132 | 0.4718 | 159 ms |
+| A3 | 1.10 / 1.00 | 3 / 6 | 5 at rank 1 | 24 | 0.4132 | 0.4718 | 158 ms |
+| A4 | 1.50 / 1.10 | 3 / 6 | 5 at rank 1 | 14 | 0.4546 | 0.5510 | 164 ms |
+| A5 | 1.50 / 1.20 | 3 / 6 | 5 at rank 1 | 10 | 0.4959 | 0.5557 | 158 ms |
+| A6 | 1.50 / 1.30 | 3 / 5 | 5 at rank 1 | 10 | 0.5372 | 0.6021 | 158 ms |
+| G1 | 1.10 / 1.10 | 3 / 6 | 5 at rank 1 | 13 | 0.4546 | 0.5094 | 158 ms |
+| G2 | 1.10 / 1.20 | 3 / 6 | 5 at rank 1 | 9 | 0.4959 | 0.5557 | 159 ms |
+| G3 | 1.10 / 1.30 | 3 / 5 | 5 at rank 1 | 9 | 0.5372 | 0.6021 | 159 ms |
+
+**C1 failed on all ten rows.** The case never reached the top three. Its best rank is 9, and eight
+rows held it at rank 10 or worse.
+
+**C3 passed at every row.** All five canaries sat at rank 1, so the bar that decides C never
+moved.
+
+**C4 passed.** p50 ranged 158 to 164 ms across the ten rows, well under the 300 ms bar.
+
+**C2 held at 4/10 and 9/10 on the seven round-one rows.** It was not re-run for G1 to G3, because
+every document in this repository resolves to `spec`, so no row key reaches a score (R2b-17). It
+ran as a guardrail, not as evidence for a row.
+
+**Why authority is not the lever either.**
+
+- **Raising `finding` lifts the case and the document above it together, and that document stays
+  above.** At A4 the case sits 0.096 below rank 1; at A6 it sits 0.065 below. The gap moved, the
+  order did not. In round two, where `decision` is fixed at 1.10, the gap widens from 0.055 at G1
+  to 0.065 at G3, and the case stops at rank 9.
+- **Lowering `decision` moves the case alone, and not far.** A3 gains one place, from 25 to 24.
+  G1 gains twelve, to 13, because `finding` also rises there. Across the grid the case's `final`
+  rose 0.4132 → 0.5372, and its rank moved 25 → 9. The residual gap is relevance, not authority.
+
+**The cost that was paid.** At `finding = 1.30` (A6, G3) the private packet's top-3 fell from 6 to
+5. §7 records that packet as evidence and never as a gate, so no row was rejected for it. No row
+was admitted either.
+
+**No default moves.** `janus.toml`, `src/config.rs` and SPEC §6.6 keep their numbers.
+
+**The corpus moved again.** 2,576 documents in R2b-3, 2,578 here. The case's rank (25) and `final`
+(0.4132) did not change.
+
+**Size.** logic 0 / 0, tests 0 / 0. Markdown only; this record is the deliverable.
+
+**Not done here.** The close: the three real questions, §8.1's numbers, and the held-out row.
