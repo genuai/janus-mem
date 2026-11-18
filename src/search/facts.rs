@@ -160,7 +160,8 @@ pub(crate) fn compute(
     let today = clock.today();
     // The undated median is corpus-wide and filter-independent (§3.13, M5-17).
     let decay_basis = DecayBasis::new(today, rows.iter().map(super::DocRow::decay_anchor))
-        .with_undated(config.decay.undated);
+        .with_undated(config.decay.undated)
+        .with_undated_age(config.decay.undated_age_days);
     // The trigger is corpus-wide and is about types only: a vault whose one
     // `decision` is still a draft does declare a fact type, so it keeps the
     // fact list (and an empty result) rather than a fallback list.

@@ -312,7 +312,8 @@ pub(crate) fn rank(
     // The undated median is corpus-wide. Build it from the generation, before
     // `--types`, `--tags` or `--scope` narrows the rows (§3.13, M5-17).
     let decay_basis = DecayBasis::new(clock.today(), rows.iter().map(DocRow::decay_anchor))
-        .with_undated(config.decay.undated);
+        .with_undated(config.decay.undated)
+        .with_undated_age(config.decay.undated_age_days);
     let scopes = ScopeFilter::new(&options.scopes, options.scope_only);
     // One graph and one pair of maps per query, never per row: the gate must
     // not walk the successors again for every document (P3 scope 10).
