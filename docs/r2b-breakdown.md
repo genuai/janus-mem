@@ -348,14 +348,15 @@ the repository copy, and the record says so.
 
 **Round one is those seven rows.** If no row **is admissible**, round two is allowed, and it is this
 exact grid and nothing else (R2b-14): `decision` 1.10 with `finding` 1.10, 1.20 and 1.30. A
-round-two row changes two settings, so it loses every tie.
+round-two row changes two settings in the private corpus and one in the repository, so it loses every
+tie.
 
 **Instruments per row.** The case (`--intent current`, rank and `final` of the answering document),
 the private packet, the five canaries, the repository packet and p50. The private packet and the
 canaries are measured in the private project; the repository packet is measured on a copy of this
 repository. `[authority]` is read per call and sits outside the config hash (R2b-16), so a weight
-reaches the next query with no rebuild; the measured runs rebuilt anyway, which costs time and
-changes nothing.
+reaches the next query with no rebuild. The sweep's runs rebuilt per row before this was known,
+which cost time and changed nothing.
 
 **C2 cannot reject a row of this sweep (R2b-17).** This repository holds 22 documents, every one
 resolved to `spec`, because `[paths]` types the plan files and `tests/fixtures/**` is excluded. No
