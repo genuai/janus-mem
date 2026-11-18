@@ -334,6 +334,7 @@ fn every_document_reports_a_date_source() {
             "folder",
             "folder_month",
             "folder_year",
+            "filename_inner",
             "absent",
         ]
         .contains(source)),
@@ -410,6 +411,9 @@ fn case_3_1_the_metadata_counts_reconcile_on_the_fixture() {
     assert_eq!(metadata["by_source"]["frontmatter"], 12, "{metadata}");
     assert_eq!(metadata["by_source"]["filename"], 6, "{metadata}");
     assert_eq!(metadata["by_source"]["absent"], 1, "{metadata}");
+    // No fixture document carries a date inside its stem, so the new key is
+    // present at zero. A prefix date never becomes a stem date (R2b-1).
+    assert_eq!(metadata["by_source"]["filename_inner"], 0, "{metadata}");
 
     let documents = u64::try_from(report["docs"].as_array().expect("docs").len()).expect("small");
     assert_eq!(

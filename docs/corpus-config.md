@@ -26,7 +26,9 @@ resolved type is not the configured default type. A document that falls back to
 `[defaults] type` is not typed for this measure, although it has a type. So a
 corpus at "0 typed" has no authority signal at all, however many documents it
 holds. `scan --json` also reports `by_source`, one count per date source, so you
-can see whether the dates come from frontmatter or from file names.
+can see whether the dates come from frontmatter or from file names. A full date
+anywhere in a file name counts, so `audit-2026-11-11.md` is dated
+`2026-11-11` with source `filename_inner`.
 
 If more than half the documents are undated, or nobody is typed, fix the corpus
 before you touch a weight. A weight you tune against a wrong denominator is a
