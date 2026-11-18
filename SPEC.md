@@ -922,6 +922,9 @@ pub struct Snapshot {                  // .janus/index.bin
 
 `edges: Vec<Edge>` arrives in M5 P2, which bumps `format_version` to 5.
 
+The current version is **7**: R2b-1 reads a full date inside a file stem, so a stored date means
+something different, and no other rebuild trigger fires. An older index rebuilds once.
+
 Two rules make this cheap:
 
 1. **No document text in the index.** A chunk stores `(doc_id, byte_span)`. Retrieval reads those bytes from the source file on demand (a small per-query file cache avoids repeated opens). At 200k chunks × ~1.5 KB, storing text would cost ~300 MB of heap for data that is already on disk.
@@ -1209,7 +1212,7 @@ MCP reads inherit the index refresh and the refusal. They expose no `--no-rebuil
   "writes_enabled": false,
   "embeddings": { "available": true, "model": "hash-64", "degraded": null },
   "index": { "present": true, "stale": false, "docs": 24, "chunks": 210,
-             "built_at": "2026-01-01T00:00:00Z", "format_version": 6,
+             "built_at": "2026-01-01T00:00:00Z", "format_version": 7,
              "index_sha": "…" },
   "metadata": { "dated": 0, "undated": 24, "share_undated": 1.0 },
   "cache": { "hits": 2, "misses": 1 } }
