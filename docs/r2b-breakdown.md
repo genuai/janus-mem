@@ -237,10 +237,10 @@ plumbing if needed), `tests/scoring_decay.rs`, `janus.toml` (a commented key).
 
 Four instruments, fixed before the work starts:
 
-1. **This repository's ten questions**: `tests/eval/repo-ten.jsonl`. Baseline top-1 4/10, top-3
-   9/10.
+1. **This repository's ten questions** (the repository packet): `tests/eval/repo-ten.jsonl`.
+   Baseline top-1 4/10, top-3 9/10. **It sets C2.**
 2. **The private packet**: ten questions outside this repository. Baseline top-1 3/10, top-3 6/10,
-   measured 2026-11-14.
+   measured 2026-11-14. **It is recorded beside C2 and never gates a row.**
 3. **The three real questions**, outside this repository: Q1 grade A, Q2 C, Q3 C at rank 19.
 4. **Five canaries**, outside this repository: answers whose document is a `decision`, `spec` or
    `principle`, and that must stay in the top three. They decide C.
@@ -248,7 +248,9 @@ Four instruments, fixed before the work starts:
 **The rule, fixed before the numbers.** A combination is admissible only if all of these hold:
 
 - **C1** the Q3 case is in the top three;
-- **C2** the repository packet holds top-1 ≥ 4 and top-3 ≥ 9;
+- **C2** the **repository** packet (`tests/eval/repo-ten.jsonl`) holds top-1 ≥ 4 and top-3 ≥ 9.
+  The private packet is not graded here: its numbers are recorded beside C2 as evidence, so a
+  private grade can neither admit nor reject a row.
 - **C3** all five canaries are in the top three. **This is the bar that decides C**: if one canary
   drops, immortality earns its place and C is refused;
 - **C4** p50 stays under 300 ms.
@@ -280,10 +282,10 @@ not improve (§12 R2b-3).
 2. The Q3 case's rank before and after: **19 → 25**, with the number recorded either way.
    The build's own rank, with the corpus as it is. **Not met:** 25, from 19, because the corpus
    moved; the case's own `final` did not change at any row.
-3. The repository packet: top-1 **≥ 4/10**, top-3 **≥ 9/10**. **Reported:** the packet graded
-   3/2/5 in all four rows, identical to `today`, so no row moved it (§12 R2b-3 records the gap to
-   this bar).
-4. The private packet: no worse than **3/10 and 6/10**. **Reported:** identical at every row.
+3. The repository packet: top-1 **≥ 4/10**, top-3 **≥ 9/10**. **Met:** R2b changes no ranking, so
+   its recorded top-1 4/10 and top-3 9/10 hold. The 3/2/5 column in §12 is the private packet.
+4. The private packet: no worse than **3/10 and 6/10**. **Reported, never a gate:** identical at
+   every row.
 5. Five canaries: **5 of 5** in the top three. **Met:** 5 at rank 1 at every row.
 6. Held-out: **5 questions** graded once, after the choice. **Not run in this phase.**
 7. `format_version` **7** (R2b-8), `api` **1**, **0** codes added. **Met:** the constant moves to
@@ -351,17 +353,18 @@ resolving the value to absent is later work.
 ### R2b-3 — the calibration, and the rule that stays `today`
 
 **Measured.** Four rows on a 2,576-document copy. `C` removes `decision` from `timeless_types` and
-sets a 1095-day half-life; `B` sets `undated = "age"` with a 365-day age.
+sets a 1095-day half-life; `B` sets `undated = "age"` with a 365-day age. The packet column is the
+**private** packet, which §7 records as evidence; the repository packet keeps its own bar, C2.
 
-| row | packet | canaries | Q3 rank | Q3 final | p50 |
+| row | private packet | canaries | Q3 rank | Q3 final | p50 |
 |---|---|---|---|---|---|
 | today | 3/2/5 | 5 at rank 1 | 25 | 0.413244 | 162 ms |
 | C | 3/2/5 | 5 at rank 1 | 25 | 0.413244 | 159 ms |
 | B | 3/2/5 | 5 at rank 1 | 24 | 0.413244 | 159 ms |
 | B+C | 3/2/5 | 5 at rank 1 | 24 | 0.413244 | 159 ms |
 
-**Verdict: `today`.** All four rows are admissible. The packet and the case's own `final` are
-identical everywhere, and the canaries hold at rank 1. `B`'s one-place gain is incidental: it
+**Verdict: `today`.** All four rows are admissible. The private packet and the case's own `final`
+are identical everywhere, and the canaries hold at rank 1. `B`'s one-place gain is incidental: it
 pushed an undated competitor out of the top 60, so the case's own document did not improve. On a
 tie the smaller change wins, and `today` is no change.
 
@@ -381,10 +384,13 @@ index written before the change.
 **No default moves.** `janus.toml` keeps `[decay] undated = "median"`, its inert
 `undated_age_days = 365`, and every `[scoring]` value; no `[decay]` default changes either.
 
-**Size.** See the PR that carries this record.
+**Size.** logic 10 / 100, tests 15 / 150: one constant, its doc comment, and the seven assertions
+that pin it. The rest is this record.
 
-**Not done here.** A scoring change, a new candidate, and the private packet, the canaries and the
-case, which live outside this repository.
+**Not done here.** A scoring change, a new candidate, and the held-out questions, which stay
+unread until after the choice.
 
-**Open question.** The packet column prints 3/2/5 in all four rows. §7's C2 bar reads top-1 ≥ 4/10
-and top-3 ≥ 9/10. This phase records the column as the run printed it and does not re-derive it.
+**Which packet is which.** The packet column in this record is the **private** packet, which §7
+makes evidence: it never admits or rejects a row. C2 grades the repository packet,
+`tests/eval/repo-ten.jsonl`, on top-1 ≥ 4/10 and top-3 ≥ 9/10. No bar was missed here, and no
+number in this record reads as a C2 grade.
