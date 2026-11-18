@@ -639,11 +639,13 @@ fn doc_version(document: &Document) -> Option<&str> {
 /// §6.4 excludes values that copies churn. A month, year, quarter-in-a-folder or
 /// folder date is also excluded here. A quarter in a file name is day precision
 /// (the first day of the quarter), so it is a match key like any other day date.
+/// A full date inside a stem is day precision too, so it counts as well (R2b-1).
 fn usable_date(document: &Document) -> Option<NaiveDate> {
     match document.date_source {
-        DateSource::Frontmatter | DateSource::Filename | DateSource::FilenameQuarter => {
-            document.date
-        }
+        DateSource::Frontmatter
+        | DateSource::Filename
+        | DateSource::FilenameQuarter
+        | DateSource::FilenameInner => document.date,
         DateSource::FilenameMonth
         | DateSource::FilenameYear
         | DateSource::Folder

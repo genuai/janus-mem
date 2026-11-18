@@ -16,7 +16,7 @@
 //! title     frontmatter title → filename stem (H1 arrives with M2)
 //! type      frontmatter → [paths] hint → [defaults]; unknown keeps its name
 //! status    frontmatter → [defaults]; unknown becomes `unknown`
-//! date      frontmatter → file name prefix → folder name prefix → none
+//! date      frontmatter → file name prefix → file name inner → folder name prefix → none
 //! from/to   frontmatter only — never derived, never from mtime
 //! scope     frontmatter, normalised; invalid → `global`
 //! shared    frontmatter, deduplicated, order-preserving; never identity
@@ -272,14 +272,19 @@ fn resolve_status(declared: Option<&str>, config: &Config, notes: &mut Vec<DocNo
 
 /// Applies the date hierarchy and reports which rung produced the date.
 ///
-/// The order is frontmatter, file name, folder name, then no date (B-1). A
-/// filesystem time is never a rung, so two copies of one vault always agree.
+/// The order is frontmatter, file name prefix, full date inside the file stem,
+/// folder name, then no date (B-1, R2b-1). A filesystem time is never a rung, so
+/// two copies of one vault always agree.
 fn resolve_date(frontmatter: &Frontmatter, rel_path: &str) -> (Option<NaiveDate>, DateSource) {
     if let Some(date) = frontmatter.date {
         return (Some(date), DateSource::Frontmatter);
     }
-    if let Some((date, source)) = filename_stem(rel_path).as_deref().and_then(date_prefix) {
+    let stem = filename_stem(rel_path);
+    if let Some((date, source)) = stem.as_deref().and_then(date_prefix) {
         return (Some(date), source);
+    }
+    if let Some(date) = stem.as_deref().and_then(last_inner_date) {
+        return (Some(date), DateSource::FilenameInner);
     }
     if let Some((date, source)) = folder_date(rel_path) {
         return (Some(date), source);
@@ -480,6 +485,57 @@ fn date_prefix(name: &str) -> Option<(NaiveDate, DateSource)> {
         Precision::Quarter { .. } => DateSource::FilenameQuarter,
     };
     Some((date, source))
+}
+
+/// Finds the last full `YYYY-MM-DD` token anywhere in a file stem (R2b-1).
+///
+/// The token is read only when the prefix ladder found nothing, so a stem date
+/// fills a gap and never rewrites an earlier reading. Only a full date counts: a
+/// bare year or a month inside a stem is too easy to confuse with a version or a
+/// range, so it is not a date. The separators are `-`, `_` and `.`, the set the
+/// prefix rule already reads.
+///
+/// The last token wins because a renamed document usually carries its newest
+/// date last. The scan walks the stem left to right and keeps the last match, so
+/// `audit-2026-12-01-final-2026-11-11` reads `2026-11-11`: position decides, not
+/// the newest date.
+fn last_inner_date(stem: &str) -> Option<NaiveDate> {
+    let mut found = None;
+    for (index, _) in stem.char_indices() {
+        if !starts_token(stem, index) {
+            continue;
+        }
+        // Every index from `char_indices` is a character boundary.
+        if let Some(date) = full_day_token(&stem[index..]) {
+            found = Some(date);
+        }
+    }
+    found
+}
+
+/// Whether a date token may start at `index`: at the start of the stem, or
+/// directly after a separator.
+fn starts_token(stem: &str, index: usize) -> bool {
+    index == 0 || stem.as_bytes().get(index - 1).is_some_and(is_separator)
+}
+
+/// Parses a whole-token `YYYY-MM-DD` from the start of `name`.
+///
+/// The token must end at a separator or at the end of the name, so
+/// `2026-11-11x` is not a date. A day that does not exist in its month is not a
+/// date either, and it does not fall back to a month token.
+fn full_day_token(name: &str) -> Option<NaiveDate> {
+    let year = first_four_digits(name)?;
+    let bytes = name.as_bytes();
+    let shaped = bytes.get(4).is_some_and(is_separator)
+        && has_digits(name, 5..7)
+        && bytes.get(7).is_some_and(is_separator)
+        && has_digits(name, 8..10);
+    if !shaped {
+        return None;
+    }
+    let date = day_at(name, year)?;
+    is_boundary(name, 10).then_some(date)
 }
 
 /// Removes a leading date token from a title, for the title boost only (§7.2).
