@@ -1109,6 +1109,36 @@ mod tests {
     }
 
     #[test]
+    fn the_three_modes_apply_the_plan_s_factor_arithmetic_to_one_row() {
+        // One document: top = [0.5, 0.4, 0.1] and coordination = 2 of 3.
+        let mut evidence = DocEvidence::new(3, 1);
+        evidence.observe(0.5, &[0b001]);
+        evidence.observe(0.4, &[0b010]);
+        evidence.observe(0.1, &[]);
+        let weights = (DEFAULT_TOP_WEIGHT, DEFAULT_COVERAGE_WEIGHT);
+        let base = row(0.75);
+
+        // max: the argmax alone, so the factor is neutral.
+        let max = aggregate_factor(Aggregate::Max, &evidence, weights.0, weights.1);
+        assert_eq!(max, 1.0);
+        assert!(close(base.with_aggregate(max).final_score, 0.75));
+
+        // max_plus_top: 1 + 0.1 * (0.4 + 0.1) / (2 * 0.5) = 1.05.
+        let top = aggregate_factor(Aggregate::MaxPlusTop, &evidence, weights.0, weights.1);
+        assert!(close(top, 1.05), "1.05, not {top}");
+        assert!(close(base.with_aggregate(top).final_score, 0.75 * 1.05));
+
+        // coverage: 1 + 0.15 * 2 / 3 = 1.1.
+        let coverage = aggregate_factor(Aggregate::Coverage, &evidence, weights.0, weights.1);
+        assert!(close(coverage, 1.1), "1.1, not {coverage}");
+        assert!(close(base.with_aggregate(coverage).final_score, 0.75 * 1.1));
+
+        // The ceiling is the reach every mode shares.
+        assert!(top <= AGGREGATE_CEILING);
+        assert!(coverage <= AGGREGATE_CEILING);
+    }
+
+    #[test]
     fn case_2_5_a_zero_input_gives_the_neutral_factor() {
         assert_eq!(factor_top(&[0.0, 0.4, 0.1], DEFAULT_TOP_WEIGHT), 1.0);
         assert_eq!(factor_top(&[], DEFAULT_TOP_WEIGHT), 1.0);
