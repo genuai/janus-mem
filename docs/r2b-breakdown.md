@@ -205,6 +205,8 @@ recorded in the phase log.
 | R2b-13 | The canaries decide C, and they also gate D | A rank gain that costs a canary is not a gain: the sweep must not trade an answer for a rank |
 | R2b-14 | A second round runs only on the grid in §7.1 | A row chosen after the numbers are seen is not a measurement, it is a preference |
 | R2b-15 | The close grades the three real questions again, whatever the verdict | A verdict with no fresh case number is a claim, not evidence |
+| R2b-16 | An `[authority]` row needs no rebuild | The section is read per call and sits outside the config hash, so a weight reaches the next query; the earlier text that said "index time" was wrong |
+| R2b-17 | C2 is a guardrail on this corpus, not evidence for the sweep | Every document here resolves to `spec`, so neither row key reaches a score, and the packet reads the same at every row |
 
 ## 5. Phases
 
@@ -261,16 +263,18 @@ follows from the rule as written.
 ### Phase 6 — ship or refuse the weights (R2b-6)
 
 **Files.** `src/config.rs` (the default table), `janus.toml`, `SPEC.md` §6.6, the config tests that
-pin a default weight, `tests/eval/repo-ten.jsonl`'s runner if a golden moves, `docs/r2b-breakdown.md`.
+pin a default weight, the three `tests/snapshots/golden_search__*.snap` files whose results are all
+`type: decision`, `docs/r2b-breakdown.md`.
 
 **Build.** The chosen row becomes the default: the code table, the corpus config and the SPEC
 sentence move in one PR. A refusal changes no setting, and the PR records why.
 
-**Tests.** One test pins every shipped weight, derived by hand. Case 1.7's reconciliation and
-`cargo test --all-targets` must stay green.
+**Tests.** One test pins every shipped weight, derived by hand. A re-blessed snapshot is allowed
+only with its three new scores recorded in §12 R2b-6. `cargo test --all-targets` must stay green.
 
-**Accept.** A shipped weight is visible in `janus scan --json`'s authority for a fixture of each
-type, and no other default moved.
+**Accept.** A shipped weight is visible in the `type_authority` field of `search --json --explain`
+for a fixture of each changed type, and no other default moved. `scan --json` carries no weight and
+is not the check.
 
 **Split seam.** The code table and its test first; the SPEC sentence second.
 
@@ -326,11 +330,11 @@ so.
 
 ### 7.1 The authority sweep's rows (fixed before the numbers)
 
-One setting moves per row (R2b-11). "As shipped" means the value in that corpus's own `janus.toml`
-on the branch the row is measured from. Rows A1 to A3 move `[authority] decision` down, with
-everything else fixed. Rows A4 to A6 move `[authority] finding` up, with `decision` fixed: `finding`
-is the type of the document that answers the case, and the private corpus sets it to 1.00 while the
-repository default is 1.10.
+One setting moves per row (R2b-11), measured against that corpus's own `janus.toml`. Rows A1 to A3
+move `[authority] decision` down, with everything else fixed. Rows A4 to A6 move `[authority]
+finding` up, with `decision` fixed: `finding` is the type of the document that answers the case, and
+the private corpus sets it to 1.00 while the repository default is 1.10. So A4 changes nothing on
+the repository copy, and the record says so.
 
 | row | `decision` | `finding` | settings changed |
 |---|---|---|---|
@@ -338,21 +342,32 @@ repository default is 1.10.
 | A1 | 1.30 | as shipped | 1 |
 | A2 | 1.20 | as shipped | 1 |
 | A3 | 1.10 | as shipped | 1 |
-| A4 | as shipped | 1.10 | 1 |
+| A4 | as shipped | 1.10 | 1 in the private corpus, 0 in the repository |
 | A5 | as shipped | 1.20 | 1 |
 | A6 | as shipped | 1.30 | 1 |
 
-**Round one is those seven rows.** If no row passes C1, round two is allowed, and it is this exact
-grid and nothing else (R2b-14): `decision` 1.10 with `finding` 1.10, 1.20 and 1.30. A round-two row
-changes two settings, so it loses every tie.
+**Round one is those seven rows.** If no row **is admissible**, round two is allowed, and it is this
+exact grid and nothing else (R2b-14): `decision` 1.10 with `finding` 1.10, 1.20 and 1.30. A
+round-two row changes two settings, so it loses every tie.
 
 **Instruments per row.** The case (`--intent current`, rank and `final` of the answering document),
 the private packet, the five canaries, the repository packet and p50. The private packet and the
 canaries are measured in the private project; the repository packet is measured on a copy of this
-repository. Authority is resolved at index time, so each row re-indexes its copy.
+repository. `[authority]` is read per call and sits outside the config hash (R2b-16), so a weight
+reaches the next query with no rebuild; the measured runs rebuilt anyway, which costs time and
+changes nothing.
 
-**The rule is §7's, unchanged:** C1, C2, C3, C4, then the order Q3 rank, private top-1, repository
-top-1, then fewer settings changed (R2b-13, R2b-11).
+**C2 cannot reject a row of this sweep (R2b-17).** This repository holds 22 documents, every one
+resolved to `spec`, because `[paths]` types the plan files and `tests/fixtures/**` is excluded. No
+row key reaches a document, so the packet's numbers read the same at every row. C2 still runs, as a
+guardrail against a regression, and it is recorded as a guardrail, not as evidence that a row won.
+The third ordering key is a constant for the same reason.
+
+The **rule** is §7's, unchanged: C1, C2, C3, C4, then the order Q3 rank, private top-1, repository
+top-1, settings changed (R2b-13, R2b-11). **A last key, fixed here:** on a dead tie, the row that
+moves `decision` wins over the row that moves `finding`, because the case's gap is a top weight that
+every decision carries; between two rows on the same axis the value nearer today wins, so A1 beats
+A2 beats A3 and A4 beats A5 beats A6; `today` beats every row.
 
 **What ships.** A chosen row becomes the default, not a corpus exception (R2b-12): the code table,
 `janus.toml` and SPEC §6.6 move together in one PR. A corpus that pins its own value keeps that
@@ -398,14 +413,18 @@ number the close fills.
 |---|---|---|
 | 1 | The rule is applied as written, and the chosen row ships or today's setting is kept | the row id, or `today` |
 | 2 | The Q3 answering document reaches the top three, and its rank is recorded either way | rank, and `final` |
-| 3 | The repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 | x/10 and y/10 |
+| 3 | Guardrail: the repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 | x/10 and y/10 |
 | 4 | The private packet is recorded beside row 3, and never gates a row | x/10 and y/10 |
 | 5 | All five canaries stay in the top three | n at rank ≤ 3 |
 | 6 | The held-out five are graded once, after the choice | 5 grades, or the reason the row is missed |
-| 7 | p50 stays under 300 ms | milliseconds, and the corpus |
-| 8 | `format_version` stays 7, `api` stays 1, and no code is added or removed | 7 / 1 / 0 |
+| 7 | Guardrail: p50 stays under 300 ms | milliseconds, and the corpus |
+| 8 | `format_version` stays 7, `api` stays 1, and no exit or error code is added or removed | 7 / 1 / 0 |
 | 9 | `cargo doc --no-deps` gives 0 warnings | 0 |
 | 10 | Every retrieval claim names its instrument and its denominator | 3 instruments, 4 numbers |
+
+**Row 3 is a guardrail, not a target.** §7.1 explains why this corpus cannot move it (R2b-17).
+**Row 8's third number counts codes, not lines.** Phase 6 may add a line to the default table; a
+`format_version`, an `api` version and a code list are what must not move.
 
 **Row 6 is an input the milestone cannot supply.** The five questions come from the owner. If no
 readable record of them exists, the row is recorded as missed, and the open item is "the owner
