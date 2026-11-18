@@ -490,8 +490,10 @@ fn clamp_factor(factor: f64) -> f64 {
 pub struct DecayBasis {
     /// The date the query asks about.
     pub today: NaiveDate,
-    /// The median age in days of every document with a decay anchor, or `None`
-    /// when the generation has no dated document.
+    /// The age in days an undated document uses. Under `median` it is the
+    /// median age of every document with a decay anchor, and `None` when the
+    /// generation has no dated document. Under `age` it is the configured
+    /// fixed age.
     pub undated_age_days: Option<f64>,
     /// The configured rule for a document whose date resolves to nothing.
     pub undated: UndatedDecay,
@@ -532,9 +534,26 @@ impl DecayBasis {
         Self { undated, ..self }
     }
 
+    /// Sets the fixed age the `age` rule gives an undated document (§6.3,
+    /// R2b-6).
+    ///
+    /// Call it after [`Self::with_undated`]. It does nothing under `median` and
+    /// `none`, which read no fixed age, so the corpus median survives either
+    /// way.
+    #[must_use]
+    pub fn with_undated_age(self, age_days: f64) -> Self {
+        match self.undated {
+            UndatedDecay::Age => Self {
+                undated_age_days: Some(age_days),
+                ..self
+            },
+            UndatedDecay::Median | UndatedDecay::None => self,
+        }
+    }
+
     /// The rule that actually decided an undated document's decay, or `None`
-    /// when no rule applied: `median` has no median to name on a corpus with no
-    /// dated document, and a disabled intent reaches neither rule.
+    /// when no rule applied: `median` and `age` have no age to name on a corpus
+    /// with no dated document, and a disabled intent reaches neither rule.
     ///
     /// The note and the score both read this, so they cannot disagree.
     #[must_use]
@@ -542,6 +561,7 @@ impl DecayBasis {
         match self.undated {
             UndatedDecay::None => Some(UndatedDecay::None),
             UndatedDecay::Median => self.undated_age_days.map(|_| UndatedDecay::Median),
+            UndatedDecay::Age => self.undated_age_days.map(|_| UndatedDecay::Age),
         }
     }
 }
@@ -615,7 +635,9 @@ pub fn score(input: &ScoreInput<'_>) -> Breakdown {
 /// half-life is `<= 0` (or `NaN`), or an undated document has no age to use.
 /// A dated document's age is `today - (effective_from ?? date)`, clamped at `0`,
 /// so a future-dated document decays `1.0`. An undated document's age is the
-/// corpus median under `median`, and no age at all under `none` (§6.3).
+/// corpus median under `median`, the configured `undated_age_days` under `age`,
+/// and no age at all under `none` (§6.3). The basis carries whichever age the
+/// rule picked, so this function has one path for both.
 fn decay(input: &ScoreInput<'_>, enabled: bool) -> f64 {
     let doc = input.doc;
     if !enabled || doc.type_spec.timeless {
@@ -631,12 +653,12 @@ fn decay(input: &ScoreInput<'_>, enabled: bool) -> f64 {
 
     let age_days = match doc.effective_from.or(doc.date) {
         Some(anchor) => (input.decay_basis.today - anchor).num_days().max(0) as f64,
-        // No date is missing metadata, not age (§6.3). `median` ages the
-        // document by the corpus; `none` refuses to invent an age at all.
+        // No date is missing metadata, not age (§6.3). The basis carries the
+        // age the rule picked: the corpus median, or the fixed age.
         None => match input.decay_basis.undated {
             UndatedDecay::None => return 1.0,
-            UndatedDecay::Median => match input.decay_basis.undated_age_days {
-                Some(median) => median,
+            UndatedDecay::Median | UndatedDecay::Age => match input.decay_basis.undated_age_days {
+                Some(age) => age,
                 None => return 1.0,
             },
         },
@@ -1583,6 +1605,45 @@ mod tests {
             score_doc(&with_date(doc(1, Status::Active), Some(days_ago(180)))).decay,
             0.5
         );
+    }
+
+    #[test]
+    fn the_age_rule_gives_an_undated_document_its_fixed_age() {
+        // Half-life 180, fixed age 365:
+        // exp(-ln2 · 365 / 180) = exp(-1.4054775) = 0.2452325.
+        let fixed = 365.0;
+        let corpus = DecayBasis::new(today(), [Some(days_ago(10)), Some(days_ago(20))])
+            .with_undated(UndatedDecay::Age)
+            .with_undated_age(fixed);
+        assert_eq!(corpus.undated_age_days, Some(fixed));
+
+        let undated = with_date(doc(1, Status::Active), None);
+        let scored = score(&ScoreInput {
+            decay_basis: corpus,
+            ..input(&undated, Intent::Current, false)
+        });
+        assert!(
+            (scored.decay - 0.245_232_5).abs() < 1e-6,
+            "{}",
+            scored.decay
+        );
+        assert_eq!(corpus.undated_rule(), Some(UndatedDecay::Age));
+
+        // The mode decides, not the corpus: the same fixed age applies on a
+        // corpus with no dated document at all.
+        let empty = DecayBasis::new(today(), [None])
+            .with_undated(UndatedDecay::Age)
+            .with_undated_age(fixed);
+        let scored = score(&ScoreInput {
+            decay_basis: empty,
+            ..input(&undated, Intent::Current, false)
+        });
+        assert!(
+            (scored.decay - 0.245_232_5).abs() < 1e-6,
+            "{}",
+            scored.decay
+        );
+        assert_eq!(empty.undated_rule(), Some(UndatedDecay::Age));
     }
 
     #[test]

@@ -186,7 +186,7 @@ fn no_doc_id_changes_over_the_fixture_vault() {
 
 use chrono::NaiveDate;
 use janus_mem::clock::FixedClock;
-use janus_mem::config::Config;
+use janus_mem::config::{Config, ConfigWarning, UndatedDecay};
 use janus_mem::search::{self, Options};
 
 /// A vault written from literal files, so a P8 case owns its whole corpus.
@@ -513,18 +513,23 @@ fn case_13_8_a_history_query_has_no_median_note() {
 
 // ─────────────────────── R1 P2: the `undated` rule ───────────────────────
 
-/// Rewrites the corpus config to one undated rule.
+/// Replaces the `[decay]` table with `body`, so a case owns its decay rules.
 ///
-/// `written` ends its file inside the `[decay]` table, so the key lands there.
-/// The shipped default is `none`, so a test of `median` must say so.
-fn set_undated_rule(dir: &tempfile::TempDir, rule: &str) {
+/// `written` ends its file inside the `[decay]` table, so this drops the
+/// `timeless_types = []` line and every key a case does not restate.
+fn set_decay(dir: &tempfile::TempDir, body: &str) {
     let path = dir.path().join("janus.toml");
     let text = fs::read_to_string(&path).expect("read config");
-    let kept: Vec<&str> = text
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("undated ="))
-        .collect();
-    fs::write(path, format!("{}\nundated = \"{rule}\"\n", kept.join("\n"))).expect("write config");
+    let head = text
+        .split("[decay]")
+        .next()
+        .expect("the written config has a [decay] table");
+    fs::write(path, format!("{head}[decay]\n{body}\n")).expect("write config");
+}
+
+/// Rewrites the corpus config to one undated rule, with no timeless types.
+fn set_undated_rule(dir: &tempfile::TempDir, rule: &str) {
+    set_decay(dir, &format!("timeless_types = []\nundated = \"{rule}\""));
 }
 
 /// The `notes` of a rendered search.
@@ -895,4 +900,133 @@ fn case_1_7_the_report_counts_the_new_source_and_reconciles() {
         quiet_metadata["by_source"]["filename_inner"], 0,
         "{quiet_metadata}"
     );
+}
+
+// ─────────────── R2b-2: the `age` mode for an undated document ───────────────
+
+/// The corpus of case 13.4, with one `[decay]` table.
+fn age_corpus(decay: &str) -> tempfile::TempDir {
+    let vault = median_corpus();
+    set_decay(&vault, decay);
+    vault
+}
+
+#[test]
+fn r2b_case_2_1_the_age_mode_ages_an_undated_document_by_its_fixed_age() {
+    // Half-life 180 (the default) and a fixed age of 365 days:
+    // exp(-ln2 · 365 / 180) = exp(-1.4054775) = 0.2452325 → 0.2452 at 4 dp.
+    // The corpus median is 20 days, so the median rule would give 0.9259.
+    let expected = (-std::f64::consts::LN_2 * 365.0 / 180.0).exp();
+    assert!(
+        (expected - 0.245_232_5).abs() < 1e-6,
+        "the constant is 0.2452325"
+    );
+
+    let vault = age_corpus("timeless_types = []\nundated = \"age\"\nundated_age_days = 365");
+    index(vault.path());
+    let actual = undated_decay(vault.path(), &p8_options("cache"));
+    assert!(
+        (actual - expected).abs() < 1e-12,
+        "undated decay {actual} != exp(-ln2·365/180) = {expected}"
+    );
+
+    // The note names the rule that scored, so it cannot describe another one.
+    let report = search_json(
+        vault.path(),
+        &["cache", "--intent", "current", "--no-embeddings"],
+    );
+    assert!(
+        notes_of(&report).contains(&"1 result(s) have no date; decay uses a fixed age".to_owned()),
+        "{report}"
+    );
+}
+
+#[test]
+fn r2b_case_2_2_the_median_rule_is_unchanged_by_the_new_key() {
+    // One corpus omits the keys, the other spells out the shipped rule and its
+    // unused age. Every decay must match. The golden snapshots and the binary
+    // diff carry the byte-level proof; this test keeps the regression local.
+    let omitted = median_corpus();
+    let explicit = age_corpus("timeless_types = []\nundated = \"median\"\nundated_age_days = 365");
+    index(omitted.path());
+    index(explicit.path());
+
+    let options = p8_options("cache");
+    assert_eq!(
+        decays(omitted.path(), &options),
+        decays(explicit.path(), &options)
+    );
+}
+
+#[test]
+fn r2b_case_2_3_a_bad_age_warns_and_falls_back_to_the_median_rule() {
+    // The same corpus as case 13.4: the median is 20 days, decay 0.9259.
+    let expected = (-std::f64::consts::LN_2 * 20.0 / 180.0).exp();
+    for bad in ["0", "-30"] {
+        let vault = age_corpus(&format!(
+            "timeless_types = []\nundated = \"age\"\nundated_age_days = {bad}"
+        ));
+        let config = Config::load(vault.path()).expect("load config");
+        assert_eq!(config.decay.undated, UndatedDecay::Median, "{bad}");
+        assert!(
+            config
+                .warnings
+                .iter()
+                .any(|warning| matches!(warning, ConfigWarning::NonPositiveUndatedAge { .. })),
+            "{bad}: {:?}",
+            config.warnings
+        );
+
+        index(vault.path());
+        let actual = undated_decay(vault.path(), &p8_options("cache"));
+        assert!(
+            (actual - expected).abs() < 1e-12,
+            "{bad}: undated decay {actual} != the median {expected}"
+        );
+    }
+}
+
+#[test]
+fn r2b_case_2_4_a_dated_document_is_unaffected_by_the_mode() {
+    let median = median_corpus();
+    index(median.path());
+    let age = age_corpus("timeless_types = []\nundated = \"age\"\nundated_age_days = 365");
+    index(age.path());
+
+    let options = p8_options("cache");
+    let dated = |vault: &Path| -> Vec<(String, f64)> {
+        decays(vault, &options)
+            .into_iter()
+            .filter(|(path, _)| path != "undated-decision.md")
+            .collect()
+    };
+    let before = dated(median.path());
+    assert_eq!(before.len(), 3, "the corpus has three dated documents");
+    assert_eq!(
+        before,
+        dated(age.path()),
+        "the age mode moved a dated document's decay"
+    );
+}
+
+#[test]
+fn r2b_case_2_5_a_half_life_override_and_a_timeless_type_win_over_the_age() {
+    let rule = "undated = \"age\"\nundated_age_days = 40\n";
+
+    // A half-life override replaces the type's 180 days. The fixed age stays 40,
+    // so the decay is exp(-ln2 · 40 / 10) = 0.0625, not exp(-ln2 · 40 / 180).
+    let overridden = age_corpus(&format!("timeless_types = []\n{rule}"));
+    index(overridden.path());
+    let mut options = p8_options("cache");
+    options.decay_half_life = Some(10.0);
+    let decay = undated_decay(overridden.path(), &options);
+    assert!(
+        (decay - 0.0625).abs() < 1e-12,
+        "the override lost to the age mode: {decay}"
+    );
+
+    // A timeless type never decays, so it never reads the age either.
+    let timeless = age_corpus(&format!("timeless_types = [\"decision\"]\n{rule}"));
+    index(timeless.path());
+    assert_eq!(undated_decay(timeless.path(), &p8_options("cache")), 1.0);
 }
