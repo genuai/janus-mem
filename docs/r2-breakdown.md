@@ -455,6 +455,10 @@ and top-3 6/10. C2 now names each packet's own bar. The repository packet keeps 
 top-3 9/10. The private packet is no worse than top-1 3/10 and top-3 6/10. The two instruments
 measure different corpora, so one bar cannot grade both.
 
+**Plan correction (budget).** §9 lists 150 logic and 250 tests for this phase. The brief set 100 and
+200, and this phase measured against the brief. The shipped change is 6 logic and 30 tests, under
+both ceilings.
+
 **Size.** logic 6 / 100, tests 30 / 200.
 
 **Not done here.** Any ranking change, a new mode or weight, and the private packet, the canaries and

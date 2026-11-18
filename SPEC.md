@@ -1105,7 +1105,7 @@ janus search <QUERY> [--intent current|history|evolution|exhaustive]
                      [--scope <SCOPE>]... [--scope-only]
                      [--limit N] [--types T,..] [--tags T,..]
                      [--decay-half-life DAYS] [--include-superseded]
-                     [--no-rebuild] [--no-embeddings] [--json] [--no-color]
+                     [--no-rebuild] [--no-embeddings] [--explain] [--json] [--no-color]
 janus lineage <PATH|--topic QUERY> [--json]
 janus facts [--types T,..] [--tags T,..] [--query Q] [--scope S]... [--corpus primary|all|<id>] [--workspace PATH] [--no-rebuild] [--no-embeddings] [--json]   # authoritative_facts
 janus read <PATH> [--corpus primary|<id>] [--workspace PATH] [--json]
@@ -1144,6 +1144,8 @@ Exit codes: `0` ok, `1` runtime error, `2` usage error, `3` conflict/stale hash,
 Exit codes belong to the CLI. A command exits; a server answers. A tool failure inside `janus rpc` or `janus mcp` is a response line with `ok: false` and a stable `code`, and the process exits `0` when its input ends. Only a startup failure — no corpus, no config — exits `1`, and it exits before the loop starts. §9.4 states the failure object.
 
 `--no-embeddings` is accepted by `index`, `search` and `facts`, and means two different things on purpose: on `index` it is a statement about the generation being published (vectors are carried forward, or dropped when a document's embedded text changed, §8.3), and on `search`/`facts` it is a statement about the query (`degraded`, §9.4).
+
+`search --explain` adds one `explain` object per row: the three best chunk relevances (`top`, highest first), the distinct query terms matched (`coordination`), the query's indexed terms (`total`), the chunk count, and the matching chunk count. Without the flag the row is unchanged. `scores.aggregate` appears only when the aggregate factor is not `1.0`, so `max` reports no key, the way a neutral `scores.corpus` is omitted.
 
 `janus scan` accounts for every path the walk yields, and states the unit. A skip
 count is a count of **entries**: one file is one entry, and a pruned directory is
@@ -1184,7 +1186,7 @@ The `initialize` result carries an `instructions` string that describes the type
 
 | Tool | Params | Returns |
 |---|---|---|
-| `search` | `query`, `limit?`, `intent?`, `as_of?`, `corpus?`, `scope?`, `scope_only?`, `types?`, `tags?`, `include_superseded?`, `decay_half_life_days?` | Ranked results with score breakdown, age, declared + effective status, validity window, corpus, path |
+| `search` | `query`, `limit?`, `intent?`, `as_of?`, `corpus?`, `scope?`, `scope_only?`, `types?`, `tags?`, `include_superseded?`, `decay_half_life_days?`, `explain?` | Ranked results with score breakdown, age, declared + effective status, validity window, corpus, path |
 | `get_lineage` | `path?` **or** `topic?` (exactly one) | Ordered chain with relation edges and terminal state |
 | `get_authoritative_facts` | `query?`, `tags?`, `types?`, `scope?`, `limit?`, `corpus?` | Active decisions/specs/principles only |
 | `read_document` | `path`, `max_chars?`, `chunk_id?`, `corpus?` | Frontmatter as JSON + body (or a specific chunk's span), and the corpus it came from |
@@ -1695,6 +1697,9 @@ overlap = 0.15
 
 [scoring]
 title_boost = 1.0             # weight in [0, 1]; 0.0 reproduces the pre-boost ranking
+aggregate = "max"             # max | max_plus_top | coverage; default max
+top_weight = 0.10             # max_plus_top weight, default 0.10; 0 or less is neutral
+coverage_weight = 0.15        # coverage weight, default 0.15; 0 or less is neutral
 
 [embedding]
 enabled = true
