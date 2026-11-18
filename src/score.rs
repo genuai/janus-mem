@@ -542,6 +542,9 @@ impl DecayBasis {
         match self.undated {
             UndatedDecay::None => Some(UndatedDecay::None),
             UndatedDecay::Median => self.undated_age_days.map(|_| UndatedDecay::Median),
+            // The `age` rule reports itself once the scorer reads its age; until
+            // then it runs the median rule, exactly as an unknown value did.
+            UndatedDecay::Age => self.undated_age_days.map(|_| UndatedDecay::Median),
         }
     }
 }
@@ -635,7 +638,8 @@ fn decay(input: &ScoreInput<'_>, enabled: bool) -> f64 {
         // document by the corpus; `none` refuses to invent an age at all.
         None => match input.decay_basis.undated {
             UndatedDecay::None => return 1.0,
-            UndatedDecay::Median => match input.decay_basis.undated_age_days {
+            // `age` uses the median until the scorer reads its fixed age.
+            UndatedDecay::Median | UndatedDecay::Age => match input.decay_basis.undated_age_days {
                 Some(median) => median,
                 None => return 1.0,
             },

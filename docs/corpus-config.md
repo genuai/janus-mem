@@ -186,17 +186,25 @@ connects.
 
 ## 4. Decide the undated rule, and know which one you shipped
 
-A document with no date must still be scored. `[decay] undated` takes two values:
+A document with no date must still be scored. `[decay] undated` takes three
+values:
 
 | value | what an undated document gets | when it is right |
 |---|---|---|
 | `median` | decay `exp(-ln2 · median_age / half_life)`, the corpus's own median age | a missing date is an omission, and the corpus average is the best guess |
 | `none` | decay 1.0, so no loss from the missing date | a missing date is missing metadata, not age |
+| `age` | decay `exp(-ln2 · undated_age_days / half_life)`, a fixed age you choose | the notes are old and their dates were never written down |
 
 ```toml
 [decay]
 undated = "median"
+# Used by `undated = "age"` only. A value at or below zero warns, and the mode
+# falls back to `median`.
+undated_age_days = 365
 ```
+
+`age` is opt-in. It is not the default, because no measurement has picked it
+yet. One corpus that wants it sets one line.
 
 **The finding it prevents.** An undated document lost 37% of its score before
 relevance was counted (decay 0.632 against 0.99 for a dated one), and that

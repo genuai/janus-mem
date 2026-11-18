@@ -1290,6 +1290,9 @@ fn undated_note(undated: usize, rule: UndatedDecay) -> String {
             format!("{undated} result(s) have no date; decay uses the corpus median")
         }
         UndatedDecay::None => format!("{undated} result(s) have no date; decay is 1.0"),
+        UndatedDecay::Age => {
+            format!("{undated} result(s) have no date; decay uses a fixed age")
+        }
     }
 }
 

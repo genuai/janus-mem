@@ -113,6 +113,10 @@ const DEFAULT_CONFIG: &str = include_str!("../janus.toml");
 /// Default number of days at which relevance halves for decaying types (§16.1).
 const DEFAULT_HALF_LIFE_DAYS: f64 = 180.0;
 
+/// Default age, in days, that `[decay] undated = "age"` gives an undated
+/// document (§16.1, R2b-6).
+const DEFAULT_UNDATED_AGE_DAYS: f64 = 365.0;
+
 /// Default semantic weight for hybrid scoring (§7.2, §3.3, V-27).
 ///
 /// 0.5, not the plan's 0.65: the P5 α sweep measured one top-1 result broken by
@@ -517,11 +521,16 @@ impl Config {
             }
         }
 
-        let undated = resolve_undated(raw.decay.undated.as_deref(), &mut warnings);
+        let (undated, undated_age_days) = resolve_undated(
+            raw.decay.undated.as_deref(),
+            raw.decay.undated_age_days,
+            &mut warnings,
+        );
 
         let decay = DecayConfig {
             half_life_days,
             undated,
+            undated_age_days,
             timeless_types: raw
                 .decay
                 .timeless_types
@@ -679,8 +688,10 @@ pub struct Defaults {
 /// What decay an undated document receives (§6.3).
 ///
 /// A document with no date has no age. `median` ages it by the corpus, `none`
-/// leaves it undecayed. Both stay available: the rule was measured on two
-/// corpora, and a corpus can re-measure it with one line (R1-2, R1-12).
+/// leaves it undecayed, and `age` gives it a fixed age from
+/// [`DecayConfig::undated_age_days`]. All three stay available: the rule was
+/// measured on two corpora, and a corpus can re-measure it with one line
+/// (R1-2, R1-12, R2b-5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UndatedDecay {
     /// Age it by the median age of the dated documents.
@@ -688,11 +699,13 @@ pub enum UndatedDecay {
     Median,
     /// Give it decay 1.0: a missing date is missing metadata, not age.
     None,
+    /// Give it the fixed age in `undated_age_days`.
+    Age,
 }
 
 impl UndatedDecay {
-    /// Both rules, in the order the documentation lists them.
-    pub const ALL: [Self; 2] = [Self::Median, Self::None];
+    /// Every rule, in the order the documentation lists them.
+    pub const ALL: [Self; 3] = [Self::Median, Self::None, Self::Age];
 
     /// The config spelling.
     #[must_use]
@@ -700,6 +713,7 @@ impl UndatedDecay {
         match self {
             Self::Median => "median",
             Self::None => "none",
+            Self::Age => "age",
         }
     }
 
@@ -719,6 +733,10 @@ pub struct DecayConfig {
     pub half_life_days: f64,
     /// Decay for a document whose date resolves to nothing (§6.3).
     pub undated: UndatedDecay,
+    /// Age in days that [`UndatedDecay::Age`] gives an undated document
+    /// (§6.3, R2b-6). Always greater than zero: a bad value warns and the rule
+    /// falls back to [`UndatedDecay::Median`] before it reaches here.
+    pub undated_age_days: f64,
     /// Types exempt from decay regardless of their half-life.
     pub timeless_types: BTreeSet<String>,
     /// Per-type half-life overrides.
@@ -1047,11 +1065,18 @@ pub enum ConfigWarning {
     /// surface, because one decision with two switches is one switch too many
     /// (M7-36, D4).
     WriteSettingIgnored,
-    /// `[decay] undated` was neither `median` nor `none`; the resolved config
+    /// `[decay] undated` was not one of the three modes; the resolved config
     /// uses `median`.
     UnknownUndatedDecay {
         /// The configured value.
         value: String,
+    },
+    /// `[decay] undated_age_days` was zero, negative or not a number; the
+    /// resolved config uses the default, and the `age` mode falls back to
+    /// `median`.
+    NonPositiveUndatedAge {
+        /// The configured value.
+        days: f64,
     },
     /// `[scoring] aggregate` was not one of the three modes; the resolved
     /// config uses `max`.
@@ -1101,7 +1126,12 @@ impl fmt::Display for ConfigWarning {
             ),
             Self::UnknownUndatedDecay { value } => write!(
                 f,
-                "`decay.undated` is `{value}`; expected `median` or `none`, so `median` is used"
+                "`decay.undated` is `{value}`; expected `median`, `none` or `age`, so `median` \
+                 is used"
+            ),
+            Self::NonPositiveUndatedAge { days } => write!(
+                f,
+                "`decay.undated_age_days` is {days}; it must be greater than zero"
             ),
             Self::UnknownAggregate { value } => write!(
                 f,
@@ -1200,6 +1230,7 @@ struct RawDefaults {
 struct RawDecay {
     half_life_days: Option<f64>,
     undated: Option<String>,
+    undated_age_days: Option<f64>,
     timeless_types: Option<Vec<String>>,
     by_type: BTreeMap<String, f64>,
 }
@@ -1390,9 +1421,18 @@ fn validate_corpus_id(value: &str, warnings: &mut Vec<ConfigWarning>) {
 ///
 /// An unknown value is a typo, not a reason to refuse to start: warn once and
 /// keep the default, which refreshes.
-/// Resolves `[decay] undated`, warning on a value neither rule spells.
-fn resolve_undated(value: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> UndatedDecay {
-    match value {
+/// Resolves `[decay] undated` and `[decay] undated_age_days`.
+///
+/// An unknown mode is a typo, not a reason to refuse to start: warn once and
+/// keep `median`. An unusable age warns too, and the `age` mode falls back to
+/// `median` because the mode has no age to give. The age key never changes
+/// `none`: that mode reads no age at all.
+fn resolve_undated(
+    value: Option<&str>,
+    age_days: Option<f64>,
+    warnings: &mut Vec<ConfigWarning>,
+) -> (UndatedDecay, f64) {
+    let mut undated = match value {
         None => UndatedDecay::default(),
         Some(raw) => UndatedDecay::parse(raw).unwrap_or_else(|| {
             warnings.push(ConfigWarning::UnknownUndatedDecay {
@@ -1400,7 +1440,22 @@ fn resolve_undated(value: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> Un
             });
             UndatedDecay::default()
         }),
+    };
+
+    let configured = age_days.unwrap_or(DEFAULT_UNDATED_AGE_DAYS);
+    let usable = configured.is_finite() && configured > 0.0;
+    if !usable {
+        warnings.push(ConfigWarning::NonPositiveUndatedAge { days: configured });
+        if undated == UndatedDecay::Age {
+            undated = UndatedDecay::Median;
+        }
     }
+    let undated_age_days = if usable {
+        configured
+    } else {
+        DEFAULT_UNDATED_AGE_DAYS
+    };
+    (undated, undated_age_days)
 }
 
 /// Resolves `[scoring] aggregate`, warning on a mode it does not know.
@@ -2198,7 +2253,64 @@ mod tests {
         }
         assert_eq!(UndatedDecay::parse(" median "), Some(UndatedDecay::Median));
         assert_eq!(UndatedDecay::parse("median "), Some(UndatedDecay::Median));
+        assert_eq!(UndatedDecay::parse("age"), Some(UndatedDecay::Age));
         assert_eq!(UndatedDecay::parse("None"), None);
+    }
+
+    #[test]
+    fn the_undated_age_defaults_to_365_and_is_read_only_by_age() {
+        // `median` is the shipped default, so the age changes no score today.
+        let default = parse("");
+        assert_eq!(default.decay.undated, UndatedDecay::Median);
+        assert_eq!(default.decay.undated_age_days, 365.0);
+        assert!(default.warnings.is_empty(), "{:?}", default.warnings);
+
+        let age = parse("[decay]\nundated = \"age\"\nundated_age_days = 30\n");
+        assert_eq!(age.decay.undated, UndatedDecay::Age);
+        assert_eq!(age.decay.undated_age_days, 30.0);
+        assert!(age.warnings.is_empty(), "{:?}", age.warnings);
+    }
+
+    #[test]
+    fn a_zero_or_negative_undated_age_warns_and_age_falls_back_to_median() {
+        for (text, days) in [("0", 0.0), ("-1", -1.0)] {
+            let config = parse(&format!(
+                "[decay]\nundated = \"age\"\nundated_age_days = {text}\n"
+            ));
+
+            assert_eq!(config.decay.undated, UndatedDecay::Median, "{text}");
+            assert_eq!(config.decay.undated_age_days, 365.0, "{text}");
+            assert_eq!(
+                config.warnings,
+                vec![ConfigWarning::NonPositiveUndatedAge { days }],
+                "{text}"
+            );
+        }
+
+        let config = parse("[decay]\nundated = \"age\"\nundated_age_days = nan\n");
+        assert_eq!(config.decay.undated, UndatedDecay::Median);
+        assert_eq!(config.decay.undated_age_days, 365.0);
+        assert!(
+            matches!(
+                config.warnings.as_slice(),
+                [ConfigWarning::NonPositiveUndatedAge { days }] if days.is_nan()
+            ),
+            "{:?}",
+            config.warnings
+        );
+    }
+
+    #[test]
+    fn an_unusable_undated_age_leaves_the_none_rule_alone() {
+        // `none` reads no age, so a bad age must not switch the mode.
+        let config = parse("[decay]\nundated = \"none\"\nundated_age_days = 0\n");
+
+        assert_eq!(config.decay.undated, UndatedDecay::None);
+        assert_eq!(config.decay.undated_age_days, 365.0);
+        assert_eq!(
+            config.warnings,
+            vec![ConfigWarning::NonPositiveUndatedAge { days: 0.0 }]
+        );
     }
 
     // ─────────────────────────────── scoring ─────────────────────────────
