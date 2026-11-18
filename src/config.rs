@@ -43,6 +43,7 @@ use serde::Deserialize;
 
 use crate::document::Status;
 use crate::error::JanusError;
+use crate::score::{Aggregate, DEFAULT_COVERAGE_WEIGHT, DEFAULT_TOP_WEIGHT};
 
 /// The corpus config's filename, at the corpus root (§6.1).
 pub const CONFIG_FILE: &str = "janus.toml";
@@ -582,7 +583,15 @@ impl Config {
                 max_chars: raw.chunking.max_chars.unwrap_or(1800),
                 overlap: raw.chunking.overlap.unwrap_or(0.15),
             },
-            scoring: ScoringConfig { title_boost },
+            scoring: ScoringConfig {
+                title_boost,
+                aggregate: resolve_aggregate(raw.scoring.aggregate.as_deref(), &mut warnings),
+                top_weight: raw.scoring.top_weight.unwrap_or(DEFAULT_TOP_WEIGHT),
+                coverage_weight: raw
+                    .scoring
+                    .coverage_weight
+                    .unwrap_or(DEFAULT_COVERAGE_WEIGHT),
+            },
             embedding: EmbeddingConfig {
                 enabled: raw.embedding.enabled.unwrap_or(true),
                 model: raw
@@ -760,6 +769,14 @@ pub struct ScoringConfig {
     /// Weight of the title boost in `relevance` (M4C §3.1). `0.0` disables it
     /// and reproduces the pre-boost ranking. Clamped to `[0, 1]` with a warning.
     pub title_boost: f64,
+    /// How a document's chunks combine into its one row (R2 plan §2.2).
+    pub aggregate: Aggregate,
+    /// Weight of the other two chunk scores in `aggregate = max_plus_top`.
+    /// A value that cannot lift a score leaves the factor neutral.
+    pub top_weight: f64,
+    /// Weight of the matched-term share in `aggregate = coverage`. A value that
+    /// cannot lift a score leaves the factor neutral.
+    pub coverage_weight: f64,
 }
 
 /// Embedding parameters (§8.2). Consumed in M4.
@@ -1036,6 +1053,12 @@ pub enum ConfigWarning {
         /// The configured value.
         value: String,
     },
+    /// `[scoring] aggregate` was not one of the three modes; the resolved
+    /// config uses `max`.
+    UnknownAggregate {
+        /// The configured value.
+        value: String,
+    },
 }
 
 impl fmt::Display for ConfigWarning {
@@ -1079,6 +1102,11 @@ impl fmt::Display for ConfigWarning {
             Self::UnknownUndatedDecay { value } => write!(
                 f,
                 "`decay.undated` is `{value}`; expected `median` or `none`, so `median` is used"
+            ),
+            Self::UnknownAggregate { value } => write!(
+                f,
+                "`scoring.aggregate` is `{value}`; expected `max`, `max_plus_top` or `coverage`, \
+                 so `max` is used"
             ),
             Self::WriteSettingIgnored => write!(
                 f,
@@ -1194,6 +1222,9 @@ struct RawChunking {
 #[serde(default)]
 struct RawScoring {
     title_boost: Option<f64>,
+    aggregate: Option<String>,
+    top_weight: Option<f64>,
+    coverage_weight: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1368,6 +1399,22 @@ fn resolve_undated(value: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> Un
                 value: raw.to_owned(),
             });
             UndatedDecay::default()
+        }),
+    }
+}
+
+/// Resolves `[scoring] aggregate`, warning on a mode it does not know.
+///
+/// An unknown value is a typo, not a reason to refuse to start: warn once and
+/// keep `max`, which reproduces the argmax rule every earlier release used.
+fn resolve_aggregate(value: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> Aggregate {
+    match value {
+        None => Aggregate::default(),
+        Some(raw) => Aggregate::parse(raw).unwrap_or_else(|| {
+            warnings.push(ConfigWarning::UnknownAggregate {
+                value: raw.to_owned(),
+            });
+            Aggregate::default()
         }),
     }
 }
@@ -2152,6 +2199,38 @@ mod tests {
         assert_eq!(UndatedDecay::parse(" median "), Some(UndatedDecay::Median));
         assert_eq!(UndatedDecay::parse("median "), Some(UndatedDecay::Median));
         assert_eq!(UndatedDecay::parse("None"), None);
+    }
+
+    // ─────────────────────────────── scoring ─────────────────────────────
+
+    #[test]
+    fn case_2_6_an_unknown_aggregate_warns_and_keeps_max() {
+        let config = parse("[scoring]\naggregate = \"median\"\n");
+
+        assert_eq!(config.scoring.aggregate, Aggregate::Max);
+        assert_eq!(
+            config.warnings,
+            vec![ConfigWarning::UnknownAggregate {
+                value: "median".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn the_aggregate_defaults_to_max_and_the_weights_to_their_plan_values() {
+        let config = parse("");
+        assert_eq!(config.scoring.aggregate, Aggregate::Max);
+        assert_eq!(config.scoring.top_weight, DEFAULT_TOP_WEIGHT);
+        assert_eq!(config.scoring.coverage_weight, DEFAULT_COVERAGE_WEIGHT);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+
+        let config = parse(
+            "[scoring]\naggregate = \"coverage\"\ntop_weight = 0.25\ncoverage_weight = 0.05\n",
+        );
+        assert_eq!(config.scoring.aggregate, Aggregate::Coverage);
+        assert_eq!(config.scoring.top_weight, 0.25);
+        assert_eq!(config.scoring.coverage_weight, 0.05);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
 
     #[test]
