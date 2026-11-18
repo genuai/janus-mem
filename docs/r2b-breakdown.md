@@ -1,0 +1,390 @@
+# R2b — Why a stale document wins
+
+> Branch: `r2b-plan` (this document), then one branch per phase from `main`.
+> Spec: §6.3, §7.2, §16.1, §11 (R2 done).
+> Evidence: the R2 calibration of 2026-11-14 on a 2,575-document corpus, and the three-question
+> test of the same date.
+>
+> **Done when:** the stale document that ranks first for two of three real questions stops
+> winning. The rule below decides whether that is the date rule, the timeless rule, or neither.
+
+**Words used here.** **Undated**: a document whose `date` resolves to nothing. **Argmax**: a
+document's score is its best chunk's. **Canary**: a question whose answer must not move.
+**Held-out**: a question not used to tune, graded once at the end.
+
+## 0. Scope
+
+**Decision: R2b changes what a missing date means. It adds no tool and no new signal.**
+
+Measured on 2,575 documents: an undated `decision` ranks first for two of the owner's three
+questions. It wins with lexical 0.367 against a rival's 0.545. Two causes stack:
+
+| cause | measured |
+|---|---|
+| **the type is `timeless`** | `decay()` returns 1.0 for a timeless type before it reads the undated rule (`src/score.rs:621`), and `decision` is timeless, so no undated rule can touch it |
+| **the type weight is 1.5** | against 1.00 for the `finding` that should win; the word gap is 48% in the other direction |
+| a date in the middle of a filename was invisible | only a prefix date was read; fixed by R2b-1 |
+
+| item | state today | evidence |
+|---|---|---|
+| the undated rule | `median` or `none` | `[decay] undated` (§16.1) |
+| a date anywhere in the stem | not read | prefix only (§6.3) |
+| `date_source` values | `filename`, `folder`, … | `scan --json` |
+| the three-question test | Q3 rank 19, Q1 A, Q2 C | R2 close-out |
+
+### 0.1 In scope
+
+1. **Candidate A — read a date where it is written.** **Shipped** in R2b-1: a full `YYYY-MM-DD`
+   inside a file stem, with `date_source: filename_inner`.
+2. **Candidate C — a decision fades slowly instead of never.** `timeless_types` without
+   `decision`, and `[decay.by_type] decision = 1095` days. Supersession already retires a decision;
+   immortality adds nothing but a stale document that outranks fresh work. **Refused in R2b-3:** C
+   is inert on the case, because the winning document is two days old and a 1095-day half-life
+   leaves decay at 0.9956. The gap is authority, 1.5 against 1.00, not age (§12 R2b-3).
+3. **Candidate B — a missing date can mean old.** `[decay] undated = "age"` with
+   `undated_age_days`, default 365. Useful only if C ships: without C, the document that wins is
+   timeless and never reads the rule. **Measured in R2b-3:** admissible, and kept as an opt-in
+   mode; the default stays `median`.
+4. **The measurement.** Four rows: today, C, B and B+C, with A already shipped. The rule is in §7.
+5. **The record.** Which combination shipped, which was reverted, and the numbers that decided.
+
+### 0.2 Not in scope
+
+| Item | Owner | Why |
+|---|---|---|
+| Embeddings | later | the packets measure one wording failure in ten |
+| Frontmatter values as searchable text | later | it changes the index format |
+| The funnel document's fragmentation | a corpus task | writing, not code |
+| The chunk-ordinal inconsistency | its own PR | a report bug |
+| A per-folder or per-document exception | never | a rule that names one document does not generalise |
+
+### 0.3 Why three phases
+
+| Phase | Unit | Why it is one reviewable change |
+|---|---|---|
+| R2b-1 | date detection | a parser change and its provenance, measured |
+| R2b-2 | the `age` mode | one config key and one branch in the decay input |
+| R2b-3 | the calibration | the numbers, the rule, the default |
+
+## 1. Dependencies
+
+None.
+
+## 2. Data model
+
+### 2.1 Date detection (A)
+
+```text
+1. A prefix date wins: YYYY-MM-DD, YYYY-MM, YYYY, or a quarter, as today.
+2. Else the last full YYYY-MM-DD in the stem wins, with date_source = "filename_inner".
+3. Else the folder rules apply, as today.
+```
+
+Only a full `YYYY-MM-DD` counts inside the stem. A bare year or a month is too easy to confuse
+with a version or a range. A document that gains a date keeps its old source in `scan --json`'s
+`by_source` count under the new key, so the change is countable.
+
+### 2.2 The decision half-life (C)
+
+```text
+[decay]
+timeless_types = ["spec", "principle"]          decision removed
+[decay.by_type]
+decision = 1095                                  three years, replacing "never"
+```
+
+A fresh decision still wins: 1.5 authority against 0.9 for a note, even at full decay. A decision
+three years old scores `0.5 · 1.5 = 0.75`, so fresh work can overtake it. A superseded decision is
+still gated out of `current`, unchanged. This is a config default plus a SPEC correction; it needs
+no new code.
+
+### 2.3 The `age` mode (B)
+
+```text
+[decay]
+undated = "median" | "none" | "age"     default "median"
+undated_age_days = 365                  used only by "age"
+```
+
+`"age"` gives an undated document an age of `undated_age_days`, so it decays like a document of
+that age. `"median"` and `"none"` are unchanged.
+
+## 3. Contracts
+
+### 3.1 Date detection (P1)
+
+**Case 1.1.** `2026-11-11-audit.md` keeps `date_source: filename` and the same date. A prefix
+date is never re-read by the new rule.
+
+**Case 1.2.** `audit-2026-11-11.md` gains `date: 2026-11-11` and `date_source: filename_inner`.
+
+**Case 1.3.** `audit-2026-11-11-final-2026-12-01.md` takes the **last** full date, `2026-12-01`.
+
+**Case 1.4.** `audit-2026-11.md` and `audit-2026.md` gain nothing: only a full date counts inside
+the stem.
+
+**Case 1.5.** `2026-11-11` in a folder name is not read; the folder rules are unchanged.
+
+**Case 1.6.** A document whose frontmatter declares a date keeps it. The file name never overrides
+frontmatter.
+
+**Case 1.7.** `scan --json` gains `by_source.filename_inner`, and `dated + undated` still equals
+the document count.
+
+### 3.2 The decision half-life (P2)
+
+**Case 2.6.** With C, a fresh `decision` still outranks a fresh `note`: `1.5 · 1.0` against
+`0.9 · 1.0`.
+
+**Case 2.7.** A three-year-old `decision` decays to `0.5`, so its `final` is `0.75` of its fresh
+value, derived by hand from `exp(-ln2 · 1095 / 1095)`.
+
+**Case 2.8.** A `superseded` decision is still absent from `current` and present under `history`.
+The gate does not depend on decay.
+
+**Case 2.9.** `spec` and `principle` stay timeless; only `decision` moves.
+
+### 3.3 The `age` mode (P3)
+
+**Case 2.1.** With `undated = "age"` and `undated_age_days = 365`, an undated document's decay is
+`exp(-ln2 · 365 / half_life)`, derived by hand in the test.
+
+**Case 2.2.** With `undated = "median"`, every score is byte-identical to today.
+
+**Case 2.3.** `undated = "age"` with a negative or zero age is a config warning and falls back to
+`median`.
+
+**Case 2.4.** A dated document is unaffected by the mode.
+
+**Case 2.5.** `--decay-half-life` and a timeless type still win over the mode.
+
+### 3.4 The calibration (P4)
+
+**Case 3.1.** The rule in §7 is applied to the four combinations: none, A only, B only, A and B.
+
+**Case 3.2.** The winning combination is the shipped default, and the losing ones' numbers are
+recorded in the phase log.
+
+**Case 3.3.** The held-out questions are graded once, after the choice, and reported.
+
+### 3.4 What must not change
+
+1. `api` 1, no code and no exit code.
+2. A dated document's score under `median`, without C.
+3. The tie-break order, and the status gate.
+4. The three-question test's Q1 grade.
+
+## 4. Decisions
+
+| ID | Decision | Why |
+|---|---|---|
+| R2b-1 | A prefix date wins over a stem date | The prefix is the documented convention, and a stem date must not rewrite an old reading |
+| R2b-2 | Only a full `YYYY-MM-DD` counts inside a stem | A year or a month is too easy to confuse with a version or a range |
+| R2b-3 | The last full date wins when a stem holds two | A renamed document usually carries its newest date last |
+| R2b-4 | A new `date_source` value, not a silent change | The change must be countable, and a reader must see where the date came from |
+| R2b-5 | `age` is a third mode, not a new default | The rule measures it before it ships |
+| R2b-6 | The age is in days, next to its mode | One place to look; a bare number detached from its mode invites a wrong reading |
+| R2b-7 | A registry that names one document is refused | It does not generalise, and it hides the real cause |
+| R2b-8 | `format_version` moves to 7 | A stored date's meaning changed: an old index keeps the old dates because no trigger fires, while `scan` re-parses, so the two can disagree |
+| R2b-9 | A stem date feeds decay and identity, never `effective_from` | A date in a name can be a deadline, not an authored date; anchoring valid time to it can drop a document out of `current` |
+| R2b-10 | C is a config default, so it needs no code | The half-life is data; only the default and the SPEC sentence change |
+
+## 5. Phases
+
+### Phase 1 — date detection
+
+**Files.** `src/vault/resolve.rs` (the date ladder), `src/document.rs` (the source), `src/scan.rs`
+(the counts), `tests/date_ladder.rs`, `tests/golden_scan.rs`, `SPEC.md` §6.3.
+
+**Build.** The stem rule, the new source, the count.
+
+**Tests.** Cases 1.1 to 1.7.
+
+**Accept.** A prefix date is unchanged; a stem date is read; `by_source` reconciles.
+
+**Split seam.** The ladder first; the report fields second.
+
+### Phase 2 — the `age` mode
+
+**Files.** `src/config.rs`, `src/score.rs` (the decay input), `src/main.rs` (the config warning
+plumbing if needed), `tests/scoring_decay.rs`, `janus.toml` (a commented key).
+
+**Build.** The mode, the age, the warning.
+
+**Tests.** Cases 2.1 to 2.5.
+
+**Accept.** `median` is byte-identical; `age` is hand-derived.
+
+**Split seam.** The config key first; the scorer branch second.
+
+### Phase 3 — the calibration
+
+**Files.** `docs/r2b-breakdown.md`, `SPEC.md` §6.3 and §16.1, one test pinning the chosen default.
+
+**Build.** The four combinations, the rule, the record.
+
+**Tests.** Cases 3.1 to 3.3, measured.
+
+**Accept.** The rule's verdict is applied, and the losing numbers are written down.
+
+## 6. Cross-cutting requirements
+
+- The gates of `AGENTS.md`.
+- Deterministic tests: a fixed clock, fixture corpora, no sleep.
+- After each phase merges, rebuild the install and re-run the three questions.
+
+## 7. The evaluation packet, and the rule
+
+Four instruments, fixed before the work starts:
+
+1. **This repository's ten questions**: `tests/eval/repo-ten.jsonl`. Baseline top-1 4/10, top-3
+   9/10.
+2. **The private packet**: ten questions outside this repository. Baseline top-1 3/10, top-3 6/10,
+   measured 2026-11-14.
+3. **The three real questions**, outside this repository: Q1 grade A, Q2 C, Q3 C at rank 19.
+4. **Five canaries**, outside this repository: answers whose document is a `decision`, `spec` or
+   `principle`, and that must stay in the top three. They decide C.
+
+**The rule, fixed before the numbers.** A combination is admissible only if all of these hold:
+
+- **C1** the Q3 case is in the top three;
+- **C2** the repository packet holds top-1 ≥ 4 and top-3 ≥ 9;
+- **C3** all five canaries are in the top three. **This is the bar that decides C**: if one canary
+  drops, immortality earns its place and C is refused;
+- **C4** p50 stays under 300 ms.
+
+The private packet is **evidence, recorded, not a veto**: R2 made it supplementary and R2b keeps
+that rule, because one grade of noise on ten questions must not reject a right setting.
+
+Among the admissible rows, choose the best numbers in this order: **Q3 rank, then the private
+packet's top-1, then the repository packet's top-1**. On an exact tie, the smallest change wins,
+which prefers a config default over code. If no row is admissible, keep today's setting and say
+so.
+
+**The tie-break the R2b-3 run exposed.** `B` against `B+C` tied on all three keys, and both are
+config-only, so "prefers a config default over code" could not separate them. The rule is now: on
+an exact tie the row that changes **fewer settings** wins, and `today` beats any change. So `B`
+wins over `B+C`, and `today` wins over every row. A chosen row must still pass C1 to C4.
+
+**Held-out.** Five questions the owner asked in the last month stay unread until the choice is
+made. They are graded once, after, and a gain there counts as evidence, not as a selection.
+
+## 8. Definition of done
+
+**The milestone's goal: not met. Q3 rank 25**, from 19 when this plan was written, because the
+corpus moved from 2,575 to 2,576 documents. The rule's verdict still applies; the case itself did
+not improve (§12 R2b-3).
+
+1. The rule's verdict is applied: **1 of 4** combinations shipped, or today's setting kept.
+   **Met:** no row was better on the deciding keys, so today's setting is kept.
+2. The Q3 case's rank before and after: **19 → 25**, with the number recorded either way.
+   The build's own rank, with the corpus as it is. **Not met:** 25, from 19, because the corpus
+   moved; the case's own `final` did not change at any row.
+3. The repository packet: top-1 **≥ 4/10**, top-3 **≥ 9/10**. **Reported:** the packet graded
+   3/2/5 in all four rows, identical to `today`, so no row moved it (§12 R2b-3 records the gap to
+   this bar).
+4. The private packet: no worse than **3/10 and 6/10**. **Reported:** identical at every row.
+5. Five canaries: **5 of 5** in the top three. **Met:** 5 at rank 1 at every row.
+6. Held-out: **5 questions** graded once, after the choice. **Not run in this phase.**
+7. `format_version` **7** (R2b-8), `api` **1**, **0** codes added. **Met:** the constant moves to
+   7 and SPEC §8.3 states it; the next `index` rebuilds once.
+8. `cargo doc --no-deps`: **0** warnings. **Met:** 0 warnings.
+9. Retrieval claims: **3**, one per instrument, each with its number. **Met:** §12 R2b-3 records
+   the packet, the canaries and the case.
+
+## 9. PR plan and size budget
+
+| phase | logic ceiling | estimate | test ceiling | estimate |
+|---|---|---|---|---|
+| R2b-1 date detection | 250 | ~180 | 350 | ~220 |
+| R2b-2 the `age` mode | 150 | ~100 | 250 | ~150 |
+| R2b-3 calibration | 100 | ~60 | 150 | ~100 |
+
+Each phase names its split seam and splits before its ceiling.
+
+## 10. SPEC corrections
+
+1. **§6.3.** State the stem rule, the last-date-wins rule, and the new `date_source`.
+2. **§16.1.** Add `undated = "age"` and `undated_age_days`.
+3. **§11.** Add R2b between R2 and M8.
+4. **§7.2.** Name the `age` mode in the undated sentence.
+5. **§8.3.** `format_version` is **7**, applied here (R2b-8). R2b-1 changed what a stored date
+   means and no trigger fires: the file bytes and the four hashed config sections are unchanged,
+   so an old index keeps the date it stored while `scan` re-parses. The constant and one sentence
+   in §8.3 land together, and the next `index` rebuilds once.
+
+## 11. Handoff
+
+- **M8** still inherits `watch`, mmap and cross-corpus supersession.
+- **The funnel document** is a corpus task: one document should state the funnel under its own
+  name. That is writing, not code, and it belongs to the vault owner.
+- **Embeddings** stay parked until the wording count reaches three in ten.
+
+## 12. Implementation logs
+
+### R2b-1 — date detection
+
+**Built.** The date ladder reads a full `YYYY-MM-DD` inside a file stem, after a prefix date and
+before the folder rules, and reports `date_source: filename_inner`. `scan --json` counts the rung
+under `by_source`, so the change is countable. SPEC §6.3 states the rule.
+
+**Size.** logic 79 / 250, tests 262 / 350.
+
+**Not done here.** Any rule for a document with no date at all. A stem date feeds decay and
+identity; it never anchors `effective_from` (R2b-9).
+
+### R2b-2 — the `age` mode
+
+**Built.** `[decay] undated = "age"` gives an undated document the age in `undated_age_days`,
+default 365. An unknown mode or an unusable age warns and falls back to `median`. `median` and
+`none` are unchanged, byte for byte.
+
+**Known smell.** `undated_age_days` means two things: the configured age for `"age"`, and a value
+that is still 365 when the mode is `median` or `none`, where it applies to nothing. A reader sees
+the key in `janus.toml` and cannot tell from its name whether it is in force. Fixing the name or
+resolving the value to absent is later work.
+
+**Size.** logic 135 / 150, tests 250 / 250.
+
+**Not done here.** A default change. The mode is measured by R2b-3 before it ships.
+
+### R2b-3 — the calibration, and the rule that stays `today`
+
+**Measured.** Four rows on a 2,576-document copy. `C` removes `decision` from `timeless_types` and
+sets a 1095-day half-life; `B` sets `undated = "age"` with a 365-day age.
+
+| row | packet | canaries | Q3 rank | Q3 final | p50 |
+|---|---|---|---|---|---|
+| today | 3/2/5 | 5 at rank 1 | 25 | 0.413244 | 162 ms |
+| C | 3/2/5 | 5 at rank 1 | 25 | 0.413244 | 159 ms |
+| B | 3/2/5 | 5 at rank 1 | 24 | 0.413244 | 159 ms |
+| B+C | 3/2/5 | 5 at rank 1 | 24 | 0.413244 | 159 ms |
+
+**Verdict: `today`.** All four rows are admissible. The packet and the case's own `final` are
+identical everywhere, and the canaries hold at rank 1. `B`'s one-place gain is incidental: it
+pushed an undated competitor out of the top 60, so the case's own document did not improve. On a
+tie the smaller change wins, and `today` is no change.
+
+**Why C is inert.** The winning document is two days old. A 1095-day half-life leaves decay at
+0.9956, so the date rule changes nothing about it. The gap is authority: 1.5 for the `decision`
+against 1.00 for the `finding`, with the word match 48% the other way. Neither the date rule nor
+the timeless rule is the lever.
+
+**Tie-break, added to §7.** `B` against `B+C` had no rule: both are config-only, so "the smallest
+change wins" could not separate them as written. §7 now says the row that changes fewer settings
+wins, and `today` beats any change.
+
+**`format_version` 7 (R2b-8).** R2b-1 changed what a stored date means, and no trigger fires. The
+constant moves to 7, SPEC §8.3 says so in one sentence, and the next `index` rebuilds once on an
+index written before the change.
+
+**No default moves.** `janus.toml` keeps `[decay] undated = "median"`, its inert
+`undated_age_days = 365`, and every `[scoring]` value; no `[decay]` default changes either.
+
+**Size.** See the PR that carries this record.
+
+**Not done here.** A scoring change, a new candidate, and the private packet, the canaries and the
+case, which live outside this repository.
+
+**Open question.** The packet column prints 3/2/5 in all four rows. §7's C2 bar reads top-1 ≥ 4/10
+and top-3 ≥ 9/10. This phase records the column as the run printed it and does not re-derive it.

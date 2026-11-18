@@ -1812,7 +1812,7 @@ mod tests {
         cases.push((
             patched,
             MismatchField::FormatVersion,
-            "format_version 7 != 6",
+            "format_version 8 != 7",
         ));
 
         let mut patched = manifest.clone();

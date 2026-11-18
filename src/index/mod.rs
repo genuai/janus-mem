@@ -44,9 +44,12 @@ pub use lexical::{LexicalIndex, MatchedTerms, squash};
 /// adds `DocMeta::date_source`. Version 4 (M5 P1) adds `Snapshot::path_history`,
 /// `Snapshot::identity` and `Snapshot::tombstones`. Version 5 (M5 P2) adds
 /// `Snapshot::edges`, `Snapshot::dangling_links` and `DocMeta::effective_to`.
-/// Version 6 (M5 P6) adds `DocMeta::hint`. An older index is refused by
-/// `Expected::check` and rebuilt with one warning, never misread.
-pub const FORMAT_VERSION: u16 = 6;
+/// Version 6 (M5 P6) adds `DocMeta::hint`. Version 7 (R2b-1) changes what a
+/// stored date means: a full date inside a file stem is now read, so an index
+/// built before it keeps a `none` where the ladder now resolves a date, and no
+/// other rebuild trigger fires. An older index is refused by `Expected::check`
+/// and rebuilt with one warning, never misread.
+pub const FORMAT_VERSION: u16 = 7;
 
 /// The compact persisted status (§3.2); the resolver's `Status` is reused.
 pub use crate::document::Status as StatusCode;
