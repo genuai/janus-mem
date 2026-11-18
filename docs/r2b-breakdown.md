@@ -417,7 +417,7 @@ number the close fills.
 | 3 | Guardrail: the repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 | **Held.** 4/10 and 9/10 on all seven round-one rows |
 | 4 | The private packet is recorded beside row 3, and never gates a row | **3/10 and 6/10** at every row except `finding = 1.30`, where top-3 fell to 5 |
 | 5 | All five canaries stay in the top three | **5 of 5 at rank 1** at all ten rows |
-| 6 | The held-out five are graded once, after the choice | **Missed.** No record of the five questions exists in the project tree, the state directory or the git history. The owner must supply them |
+| 6 | The held-out five are graded once, after the choice | **Missed.** No record of the five questions was found in the state directory, the repository or the searchable workspace tree; one archived directory was skipped and not read. The owner must supply them |
 | 7 | Guardrail: p50 stays under 300 ms | **158 to 164 ms** on the 2,578-document corpus; **6 ms** on the 22-document repository |
 | 8 | `format_version` stays 7, `api` stays 1, and no exit or error code is added or removed | **7 / 1 / 0** |
 | 9 | `cargo doc --no-deps` gives 0 warnings | **0** |
@@ -431,7 +431,7 @@ next.
 
 **The three real questions, re-run 2026-11-18.** Q3: rank **25**, `final` **0.4132**. Q1: rank
 **2**, grade **B**, from A in the R2b-3 record; the corpus gained two documents since, and the
-rank-1 document is now a dated journal entry, so the plan moved down one place and the grade
+rank-1 document is now a journal entry, so the plan moved down one place and the grade
 dropped one letter. That is corpus drift, not a ranking change: nothing shipped. Q2: **not
 re-run.** No record of the question or its expected document exists, so its R2b-3 grade C stands
 unverified.
