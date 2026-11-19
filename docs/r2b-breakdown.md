@@ -417,7 +417,7 @@ number the close fills.
 | 3 | Guardrail: the repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 | **Held.** 4/10 and 9/10 on all seven round-one rows |
 | 4 | The private packet is recorded beside row 3, and never gates a row | **3/10 and 6/10** at every row except `finding = 1.30`, where top-3 fell to 5 |
 | 5 | All five canaries stay in the top three | **5 of 5 at rank 1** at all ten rows |
-| 6 | The held-out five are graded once, after the choice | **Missed.** No record of the five questions was found in the state directory, the repository or the searchable workspace tree; one archived directory was skipped and not read. The owner must supply them |
+| 6 | The held-out five are graded once, after the choice | **Met, 2026-11-19.** A 1, B 2, C 2; top-1 1/5, top-3 3/5 at today's setting, on 2,579 documents. The owner supplied the five after the close, and the run changed no setting |
 | 7 | Guardrail: p50 stays under 300 ms | **158 to 164 ms** on the 2,578-document corpus; **6 ms** on the 22-document repository |
 | 8 | `format_version` stays 7, `api` stays 1, and no exit or error code is added or removed | **7 / 1 / 0** |
 | 9 | `cargo doc --no-deps` gives 0 warnings | **0** |
@@ -440,9 +440,14 @@ unverified.
 **Row 8's third number counts codes, not lines.** Phase 6 may add a line to the default table; a
 `format_version`, an `api` version and a code list are what must not move.
 
-**Row 6 is an input the milestone cannot supply.** The five questions come from the owner. If no
-readable record of them exists, the row is recorded as missed, and the open item is "the owner
-supplies the five questions". No work in this milestone invents them.
+**Row 6 is an input the milestone could not supply.** The five questions came from the owner, after
+the close, and the row moved from missed to met the same day. No work in this milestone invented
+them.
+
+**The held-out set is no longer blind.** The five were graded after the choice, so the next
+milestone knows their answers and cannot use them as a check on a rule nobody tuned against. They
+are now a fourth instrument, recorded with the packets outside this repository. The next milestone
+needs a fresh held-out set for a blind check, or it must say it has none.
 
 ## 9. PR plan and size budget
 
@@ -637,3 +642,25 @@ is relevance. Two levers were tested and both were ruled out. At `today` the cas
 **Size.** logic 0 / 0, tests 0 / 0. Markdown only.
 
 **Not done here.** The next milestone. This record does not start one.
+
+### The held-out grades (2026-11-19)
+
+**Graded.** Five questions the owner supplied after the close, on a fresh copy of the corpus:
+2,579 documents, 34,055 chunks, cold index 5,410 ms, today's setting unchanged. One run per
+question, no rewrite, no config edit. The grade reads the rank of the document that answers the
+question: A at rank 1, B at ranks 2 and 3, C at rank 4 or deeper.
+
+**The numbers.** A 1, B 2, C 2. Top-1 **1/5**, top-3 **3/5**. p50 162 ms.
+
+**None of the five failed on the corpus.** Every question has an answer in the vault. Four answers
+lose to documents that share more of the query's words. The worst is an answering document at rank
+**1,780 of 2,579**: about forty voice journals repeat the query's words, and the short note that
+answers it repeats few.
+
+**This is the R2b-3 shape again.** A concise document that answers loses to longer prose that
+mentions. The lever is word match, not authority and not decay, which is what §11 names next.
+
+**Why the numbers are not in the row.** No question text, document path or title is recorded here.
+The five questions and their graded documents live outside this repository, beside the packets.
+
+**Size.** Markdown only: logic 0 / 0, tests 0 / 0.
