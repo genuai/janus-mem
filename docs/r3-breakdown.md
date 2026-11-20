@@ -52,7 +52,9 @@ Two facts make the winner credible rather than lucky:
    fewer than a configured minimum survive.
 3. **The measurement.** Both packets, the canaries, p50, and the 22-question blind judge, before and
    after each phase.
-4. **The record.** Which setting shipped, which was refused, and the numbers that decided.
+4. **The harness that measures all of it.** One command that dumps a top three per question, and one
+   that turns graded files into counts, so a reader can reproduce every number in this plan.
+5. **The record.** Which setting shipped, which was refused, and the numbers that decided.
 
 ### 0.2 Not in scope
 
@@ -65,6 +67,22 @@ Two facts make the winner credible rather than lucky:
 | A rule that names one document or one folder | never | it does not generalise (R2b-7) |
 | Q2 of the three real questions | owner | the question text and its expected document were never recorded |
 | The five held-out questions as a blind set | owner | they are known now; they are a fourth recorded instrument, not a check |
+
+### 0.3 Tooling this milestone depends on
+
+**Decision: the measurement becomes a command in this repository, and it ships as its own PR
+(R3-0).** Every number behind this plan was produced by hand, four times, in four formats, by
+different readers. A number recorded in a thread is not evidence, and a format invented per run
+cannot be compared.
+
+Two design rules, both of which are easy to get wrong:
+
+1. **The questions live outside the repository.** The harness reads a question file from a path the
+   caller passes; a private question must never be committable by accident. The harness refuses a
+   question file that sits inside this repository's tree.
+2. **The harness measures; it does not judge.** It writes the bundles, keeps them anonymous, and
+   turns grade files into counts. Deciding whether three documents answer a question is a judgment,
+   and it stays with a reader, because that is the part no script can do.
 
 ## 1. Dependencies
 
@@ -197,8 +215,32 @@ phase measures it rather than assuming.
 | R3-10 | The five known questions stay a recorded instrument, never a gate | knowing the answers makes them unfit to test a rule nobody tuned against |
 | R3-11 | A stem collision is reported, not fixed | a trial cannot remove English ambiguity; the count is the evidence a reader needs |
 | R3-12 | Nothing here names a document or a folder | the mechanism must work on a corpus we have never seen |
+| R3-13 | The measurement ships as a command, in its own PR before the first code change | four hand-built formats produced numbers that cannot be compared, and a result in a thread cannot be re-run |
+| R3-14 | The harness refuses a question file inside this repository | a private question must never become committable by accident |
+| R3-15 | The harness never grades | a script can count a grade, not decide whether a document answers a question |
 
 ## 5. Phases
+
+### Phase 0 — the eval harness (R3-0)
+
+**Files.** `scripts/judge.sh` (the entry point and its guard), `scripts/judge/` (the counting),
+`docs/eval-judge.md` (the protocol, one page), `tests/judge_harness.rs` (the fixture run),
+`tests/fixtures/judge/` (a synthetic three-document corpus and a question file).
+
+**Build.** Two verbs. `dump` runs the queries against a corpus and writes one bundle per question, in
+the shared format: `qid`, the question, and three ranked vault-relative paths, with no system name
+and no score. `count` reads one or more grade files and prints top-1, top-3 and the per-set numbers,
+with the denominators. The guard refuses a question file inside this repository's tree.
+
+**Tests.** A fixture corpus with three questions and known answers: `dump` writes three bundles of
+three paths; `count` prints the expected counts for a hand-written grade file; the guard refuses a
+question file under `docs/` and accepts one in a temporary directory; a missing or empty question
+file is an error, not an empty result.
+
+**Accept.** One command reproduces tonight's baseline on a fixture, the counts match a hand-written
+grade file, and the guard's refusal is covered by a test. No ranking change.
+
+**Split seam.** `dump` first, `count` second. The guard belongs with `dump`.
 
 ### Phase 1 — the stemmer
 
@@ -253,7 +295,8 @@ blind readers grade them, and apply the rule in §7.
 - The gates of `AGENTS.md`, including the Windows cross-check; the stemmer crate must compile there
   with no C toolchain.
 - Deterministic tests: a fixed clock, fixture corpora, no sleep, no locale dependence.
-- After each phase merges, rebuild the install and re-run the 22-question judge.
+- After each phase merges, rebuild the install and re-run the 22-question judge **through R3-0's
+  command**, so every number in §12 names one tool and one format.
 - The stemmer's output is part of the on-disk format. Any later change to it needs a
   `format_version` bump, and the plan says so in §10.
 
@@ -300,6 +343,7 @@ Rows 3, 4 and 7 are the ones this milestone's own lever can move. Row 9 is a rep
 
 | phase | logic ceiling | estimate | test ceiling | estimate |
 |---|---|---|---|---|
+| R3-0 the eval harness | 250 | ~150 | 300 | ~180 |
 | R3-1 the stemmer | 250 | ~150 | 400 | ~250 |
 | R3-2 the strict query | 200 | ~120 | 300 | ~200 |
 | R3-3 the record | 0 | 0 | 0 | 0 |
