@@ -1,0 +1,333 @@
+# R3 — A query that requires the answer
+
+> Branch: `r3-plan` (this document), then one branch per phase from `main`.
+> Spec: §3.3, §6.3, §6.6, §7.2, §8.3, §11, §16.1.
+> Evidence: the seven trials of 2026-11-19 on the owner's 2,607-document vault, a 22-question blind
+> judge, and a keyword-mode comparator measured the same day.
+>
+> **Done when:** the questions that fail today reach the top three, without losing a question that
+> passes today and without moving a canary. One lever, chosen by measurement, with the numbers in
+> §12.
+
+**Words used here.** **Stem**: the root form of a word, so `okrs`, `okr` and `okrs'` all become
+`okr`. **Strict query**: a query that keeps only the documents that contain every term. **Relax
+fill**: when the strict query leaves fewer than the minimum number of results, the remaining results
+are taken from the ordinary ranking. **Blind judge**: a reader who grades whether a top three holds
+an answer without knowing which system produced it.
+
+## 0. Scope
+
+**Decision: R3 changes how a query is matched. It adds no score, no weight and no new signal.**
+
+The trials of 2026-11-19 measured seven levers on the same 22 questions. Six are dead. One passes
+every bar, twice, under two independent readers.
+
+| lever | result |
+|---|---|
+| date decay | no rank movement on the case |
+| authority weights, ten rows | no row admissible; flattening lifts first place and loses the canaries |
+| coverage blended into the score | 18 of 22, with a canary cost |
+| graph expansion | 0 of 7 answers reachable in one hop; 96.5% of documents have no inbound link |
+| journals archived or down-weighted | no gain; hiding them removes answers |
+| strict query without stemming | 16 of 22: the filter drops the answering document on a suffix |
+| **strict query on stemmed terms, document-wide** | **20 and 19 of 22, canaries intact, no regression** |
+
+Baseline for every row: 16 of 22 in the top three, 10 at rank 1, five canaries at rank 1.
+
+Two facts make the winner credible rather than lucky:
+
+1. **The failures were word-form failures.** `okrs` against `okr`, `exposes` against `expose`,
+   `committed` against `commit`. Each one alone dropped the answering document out of the strict
+   filter. Stemming restored the document in seven of the 22 questions.
+2. **A comparator that stems its index and requires all terms** scored 19 of 22 the same day with
+   the same reader. Our engine now reaches the same number with the same mechanism, so the result is
+   explained, not fitted.
+
+### 0.1 In scope
+
+1. **A stemmer in the tokenizer.** Snowball English, applied when a document is indexed and when a
+   query is matched. This changes the on-disk term table, so `format_version` moves to 8 (§8.3).
+2. **A strict query with a relax fallback.** A document-level filter: keep the documents that hold
+   every query term; order them in the engine's ordinary order; fill from the ordinary list when
+   fewer than a configured minimum survive.
+3. **The measurement.** Both packets, the canaries, p50, and the 22-question blind judge, before and
+   after each phase.
+4. **The record.** Which setting shipped, which was refused, and the numbers that decided.
+
+### 0.2 Not in scope
+
+| Item | Owner | Why |
+|---|---|---|
+| Embeddings | later | a comparator with local embeddings scored below the lexical one on the same questions |
+| Chunk-level strict matching | never | measured: it loses canaries and the answering document (S1, S3) |
+| Graph expansion | later | the vault has no link structure to expand over: 96.5% of documents have no inbound link |
+| A re-rank of the same list | never | two attempts scored at or below the baseline |
+| A rule that names one document or one folder | never | it does not generalise (R2b-7) |
+| Q2 of the three real questions | owner | the question text and its expected document were never recorded |
+| The five held-out questions as a blind set | owner | they are known now; they are a fourth recorded instrument, not a check |
+
+## 1. Dependencies
+
+**One dependency: a Snowball English stemmer.** The choice is `rust-stemmers` (MIT, pure Rust, no C,
+no `unsafe` in our use, deterministic tables).
+
+| alternative | why not |
+|---|---|
+| write Porter2 ourselves | about 300 lines of table-driven code and its own bug surface; the crate is the same algorithm, reviewed and fuzzed elsewhere |
+| a stemming model through embeddings | non-deterministic, and the measured failures are morphological, not semantic |
+| a hand-written plural rule | `exposes`, `committed` and `recommended` are not plurals; the trial that used only a plural fold still failed |
+
+The crate adds one line to `Cargo.toml` with the justification comment AGENTS.md §8.2 requires, and
+the phase records its exact version.
+
+## 2. Data model
+
+### 2.1 Stemming (P1)
+
+```text
+index time:  body -> tokens -> stopwords dropped -> Snowball English stem -> term table
+query time:  query -> tokens -> stopwords dropped -> Snowball English stem -> lookup
+```
+
+The stemmer is applied at the tokenizer boundary, so every reader that tokenises a document and
+every reader that tokenises a query share one function. Nothing else in the pipeline changes: no
+score, no weight, no clamp.
+
+A stored index from `format_version` 7 holds unstemmed terms. It is rebuilt once, with a warning,
+exactly as a `format_version` bump has always behaved (§8.3).
+
+### 2.2 The strict query (P2)
+
+```text
+[search]
+require_terms = "off" | "document"      default "off"      (see 2.3)
+min_results = 3                        the fill threshold
+```
+
+With `require_terms = "document"`:
+
+1. Rank every document as today.
+2. Keep the documents whose own text contains every query term, after stopword removal and stemming.
+3. Return them in the ordinary order.
+4. If fewer than `min_results` survive, append documents from the unfiltered ordinary order until the
+   count reaches `min_results`.
+
+With `require_terms = "off"`, every result is byte-identical to today.
+
+**The filter is not a score.** It removes documents from the answer; it never reorders the ones that
+remain. That property is what distinguishes it from the two re-rank trials that failed.
+
+### 2.3 Which default ships
+
+Pre-declared, decided by the phase's own measurement (R3-8):
+
+- If the repository packet holds top-1 ≥ 4/10 and top-3 ≥ 9/10 **with `require_terms = "document"`**,
+  the shipped default is `"document"`.
+- Otherwise the default stays `"off"`, and this repository's `janus.toml` sets `"document"` so the
+  dogfood corpus keeps the measured behaviour. The private corpus sets it as an owner action.
+
+## 3. Contracts
+
+### 3.1 Stemming (P1)
+
+**Case 1.1.** `okrs`, `okr` and `OKRs` produce the same stem. A query for `okrs` matches a document
+that writes `okr`.
+
+**Case 1.2.** A document and a query that share only a stem still match: `recommended` in a document,
+`recommend` in a query.
+
+**Case 1.3.** Two whole words that stem alike but mean different things stay one term, and the plan
+records the collision rate: the phase reports how many distinct surface forms share each stem in this
+corpus, and names the ten largest groups by count only. No content.
+
+**Case 1.4.** `format_version` is 8, and an index at 7 rebuilds once with a warning, never an error
+(§8.3).
+
+**Case 1.5.** `api` stays 1. No field changes type or name.
+
+**Case 1.6.** A query with no stemmable term (punctuation, digits, a single stopword) behaves exactly
+as it does today.
+
+**Case 1.7.** `janus scan --json`'s term count changes; the document, chunk and dated counts do not.
+
+### 3.2 The strict query (P2)
+
+**Case 2.1.** With `require_terms = "off"`, every result and every `final` score is byte-identical to
+the same query before the phase.
+
+**Case 2.2.** With `"document"`, a document missing one stemmed query term never appears while
+`min_results` documents are available, and appears once the fill is used.
+
+**Case 2.3.** The order of the surviving documents equals their order in the unfiltered result list.
+
+**Case 2.4.** A query of one term behaves the same in both modes, apart from the fill.
+
+**Case 2.5.** A query whose every term appears in fewer than `min_results` documents returns
+`min_results` results, and the fill is visible in `--explain` as a per-result flag.
+
+**Case 2.6.** An unknown value for `require_terms` is a config warning and falls back to `"off"`, in
+the same shape as R2b-2's decay mode.
+
+**Case 2.7.** `min_results = 0` or a negative value warns and falls back to 3.
+
+**Case 2.8.** Latency: p50 with `"document"` is no more than 1.20× the p50 with `"off"` on the
+2,607-document corpus. The filter reads a term set per candidate, so this is a real risk, and the
+phase measures it rather than assuming.
+
+### 3.3 What must not change
+
+1. `api` 1, and no exit code and no error code added.
+2. The score of a document under `require_terms = "off"`, byte for byte.
+3. The status gate, the tie-break order, and the supersession graph.
+4. `format_version` stays 8 once it lands. A later change to the stemmer bumps it again.
+
+## 4. Decisions
+
+| ID | Decision | Why |
+|---|---|---|
+| R3-1 | Stem at the tokenizer boundary, not inside the scorer | one function, used by every reader of a document and of a query, so the two can never disagree |
+| R3-2 | Snowball English, one crate, version pinned | `exposes`/`expose` and `committed`/`commit` are not plurals, and a hand-written rule failed in the trial |
+| R3-3 | The filter never reorders | the two re-rank trials scored at or below the baseline; the filter's whole value is what it removes |
+| R3-4 | Document-wide, never chunk-wide | a 1,800-character chunk splits a long document's terms; the chunk variant lost canaries and the answering document |
+| R3-5 | The fill threshold is a number, not a rule | a query with no survivor must still answer; one number is visible and testable |
+| R3-6 | `require_terms` ships `"off"` unless the repository packet holds with it on | a setting that helps one corpus and starves a small one must earn its default |
+| R3-7 | The strict mode is visible in `--explain` | a filter that silently drops documents is indistinguishable from a recall bug |
+| R3-8 | The default is decided by the packet's numbers in the phase, not before it | the rule is fixed here; the value is not |
+| R3-9 | `format_version` moves to 8 | stored terms change meaning; an old index must rebuild once |
+| R3-10 | The five known questions stay a recorded instrument, never a gate | knowing the answers makes them unfit to test a rule nobody tuned against |
+| R3-11 | A stem collision is reported, not fixed | a trial cannot remove English ambiguity; the count is the evidence a reader needs |
+| R3-12 | Nothing here names a document or a folder | the mechanism must work on a corpus we have never seen |
+
+## 5. Phases
+
+### Phase 1 — the stemmer
+
+**Files.** `src/tokenize.rs` (the stem step), `src/index/mod.rs` and `src/index/build.rs` (the term
+table and the format constant), `src/search/mod.rs` (the query path), `Cargo.toml` (one dependency),
+`tests/tokenize.rs`, `tests/golden_scan.rs`, `tests/snapshots/golden_search__*.snap`, `SPEC.md`
+§3.3 and §8.3.
+
+**Build.** One stem function, used at build time and at query time. The format constant moves to 8.
+
+**Tests.** Cases 1.1 to 1.7. Case 1.1 and 1.2 are the failing-first pair; both must fail on `main`
+before the change.
+
+**Accept.** A query for a surface form matches the other surface forms of the same stem; the packets
+are re-measured and recorded; `format_version` reads 8.
+
+**Split seam.** The stem function and its tests first; the index wiring and the golden compare
+second. Split before the ceiling, not after.
+
+### Phase 2 — the strict query
+
+**Files.** `src/config.rs` (two keys and their warnings), `src/search/mod.rs` (the filter and the
+fill), `src/search/facts.rs` and the `--explain` payload, `janus.toml` (commented keys),
+`docs/corpus-config.md` (one section), `tests/search_strict.rs`, `tests/cli_search.rs`, `SPEC.md`
+§7.2 and §16.1.
+
+**Build.** The mode, the threshold, the warning, the explain flag.
+
+**Tests.** Cases 2.1 to 2.8, with the latency case measured and recorded rather than asserted by a
+stopwatch in a test.
+
+**Accept.** `"off"` is byte-identical; `"document"` never reorders; the fill is visible; the
+repository packet's numbers decide the default.
+
+**Split seam.** Config and warnings first; the filter and the fill second.
+
+### Phase 3 — the blind judge, and the record
+
+**Files.** `docs/r3-breakdown.md` (§7, §8, §12), `SPEC.md` §11.
+
+**Build.** Re-run the 22 questions through the merged build, write bundles, have two independent
+blind readers grade them, and apply the rule in §7.
+
+**Tests.** None added. The gates still run.
+
+**Accept.** Every row of §8 carries a number and the instrument that produced it.
+
+**Split seam.** None. One record.
+
+## 6. Cross-cutting requirements
+
+- The gates of `AGENTS.md`, including the Windows cross-check; the stemmer crate must compile there
+  with no C toolchain.
+- Deterministic tests: a fixed clock, fixture corpora, no sleep, no locale dependence.
+- After each phase merges, rebuild the install and re-run the 22-question judge.
+- The stemmer's output is part of the on-disk format. Any later change to it needs a
+  `format_version` bump, and the plan says so in §10.
+
+## 7. The instruments, and the rule
+
+Four instruments, the same four as R2b, plus one that is recorded and never gates:
+
+1. **The 22-question blind judge.** 22 questions, three documents each, two independent readers,
+   grade A at rank 1, B at rank 2 or 3, C otherwise. Baseline **16 of 22** in the top three.
+2. **The repository packet** `tests/eval/repo-ten.jsonl`: top-1 ≥ 4/10 and top-3 ≥ 9/10. It gates.
+3. **The private packet**: ten questions, recorded beside C2 and never a gate.
+4. **Five canaries**: every one must stay in the top three. This vetoes.
+5. **The five recorded questions** of 2026-11-19: numbers recorded, never used to select.
+
+**The rule, fixed before the numbers.** A setting is admissible only if all hold:
+
+- **C1** the blind judge's top-3 is at least **18 of 22**;
+- **C2** the repository packet holds 4/10 and 9/10;
+- **C3** all five canaries stay in the top three;
+- **C4** no more than one question that passes at baseline leaves the top three, and p50 stays under
+  300 ms and under 1.20× the baseline.
+
+Among admissible settings, the order is: judge top-3, then judge top-1, then the private packet,
+then the smaller change. On a dead tie, `off` wins, because it is today's behaviour.
+
+## 8. Definition of done
+
+| # | condition | the number the close fills |
+|---|---|---|
+| 1 | The stemmer ships, `format_version` is 8, and an index at 7 rebuilds once | 8 |
+| 2 | The strict query ships, and its default follows §2.3's rule | `document` or `off`, with the packet numbers that decided it |
+| 3 | The blind judge's top-3 reaches 18 of 22, from 16, confirmed by two readers | x/22 and y/22 |
+| 4 | The repository packet holds 4/10 and 9/10 | x/10 and y/10 |
+| 5 | The private packet is no worse than 3/10 and 6/10 | x/10 and y/10 |
+| 6 | All five canaries stay at rank 1 | n at rank 1 |
+| 7 | No more than one passing question leaves the top three | n lost |
+| 8 | p50 stays under 300 ms, and under 1.20× baseline | ms, and the ratio |
+| 9 | The stem-collision report exists, with the ten largest groups by count only | groups and the largest count |
+| 10 | `api` 1, no code added, `cargo doc --no-deps` 0 warnings | 1 / 0 / 0 |
+
+Rows 3, 4 and 7 are the ones this milestone's own lever can move. Row 9 is a report, not a target.
+
+## 9. PR plan and size budget
+
+| phase | logic ceiling | estimate | test ceiling | estimate |
+|---|---|---|---|---|
+| R3-1 the stemmer | 250 | ~150 | 400 | ~250 |
+| R3-2 the strict query | 200 | ~120 | 300 | ~200 |
+| R3-3 the record | 0 | 0 | 0 | 0 |
+
+Each phase names its split seam and splits before its ceiling. Estimates run 2 to 3 times low on this
+repository; the seams exist for that.
+
+## 10. SPEC corrections
+
+1. **§3.3.** State that terms are stemmed with Snowball English at index time and at query time, and
+   that a stemmer change is a `format_version` event.
+2. **§7.2.** State the strict query: what it keeps, what the fill is, and that it never reorders.
+3. **§16.1.** Add `require_terms` and `min_results` with their defaults and their warnings.
+4. **§8.3.** `format_version` is **8**, and an index at 7 rebuilds once.
+5. **§11.** Add R3 between R2b and M8.
+6. **§6.3.** No change: date detection is untouched.
+
+## 11. Handoff
+
+- **Embeddings stay parked.** The measured failures this milestone fixes are morphological. A
+  comparator with local embeddings scored below the lexical one on the same 22 questions, and the
+  question that needs semantics (`H5`) still fails after stemming.
+- **The two questions without a single owner** (`P3`, `P10`) are a corpus task: one document should
+  state each fact. That is writing, and it belongs to the vault owner.
+- **M8** still inherits `watch`, mmap and cross-corpus supersession.
+- **The local compare store**, kept outside this repository, holds four other systems, their data
+  and every graded bundle. A later comparison should reuse it rather than rebuild it.
+
+## 12. Implementation logs
+
+_Empty. Filled by each phase as it merges._
