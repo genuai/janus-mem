@@ -217,6 +217,37 @@ Decide deliberately. `none` is one line away, and it is a legitimate answer for 
 corpus of timeless notes; it is a wrong answer if the corpus has a real aging
 story and the dates were simply not written down.
 
+## 5. Require every term, and decide what happens when nothing survives
+
+`[search] require_terms = "document"` keeps only a document whose own text holds
+every query term, after stemming. The filter removes documents; it never moves
+one that survives, and it never changes a score. When fewer than `min_results`
+documents survive, the fill appends the ordinary ranking until the count reaches
+the threshold.
+
+```toml
+[search]
+require_terms = "off"   # off | document; an unknown value warns and uses off
+min_results = 3         # a value below one, or not a number, warns and uses 3
+```
+
+`--explain` marks each row with `explain.strict`: `kept` for a document that
+held every term, `fill` for one the fill appended. The mark is absent when the
+mode is `off`, so that payload stays byte-identical to the one before the key
+existed.
+
+**The finding it prevents.** A strict query that only looks at one chunk drops
+the answering document, because a long document can hold its terms in separate
+chunks. The filter is document-wide for that reason. On the repository packet
+the mode held 2 of 10 at rank 1 and 8 of 10 in the top three, below the 4 and 9
+bar, so the shipped default stays `off`. A corpus can turn it on and measure its
+own packet.
+
+The name `[search]` also appears in a **workspace** file, where it holds
+`archived_weight` and `allow_cross_corpus_links`. The two are different files
+and never share a table: a workspace describes which corpora answer together, a
+corpus file describes how one corpus is read.
+
 ## A worked example
 
 This configuration is read by the parser in a test, so it cannot drift from the
@@ -257,6 +288,10 @@ timeless_types = ["decision", "spec"]
 
 [index]
 exclude = ["tests/fixtures/**"]
+
+[search]
+require_terms = "document"
+min_results = 3
 ```
 
 Run `janus scan` again after editing. The `metadata:` line should move: `typed`

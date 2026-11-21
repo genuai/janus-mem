@@ -25,7 +25,7 @@ use serde::Serialize;
 
 use crate::clock::Clock;
 use crate::config::UndatedDecay;
-use crate::config::{self, Config, ScoringConfig, TypeSpec};
+use crate::config::{self, Config, RequireTerms, ScoringConfig, TypeSpec};
 use crate::document::{DateSource, Status};
 use crate::error::JanusError;
 use crate::graph::{EffectiveStatus, Graph, Window};
@@ -34,7 +34,7 @@ use crate::index::embed::Embedder;
 use crate::index::refresh;
 use crate::index::store::{self, LoadOptions, Manifest, Policy};
 use crate::index::vectors::{Vectors, dot};
-use crate::index::{ChunkMeta, LexicalIndex, Snapshot, StringId, StringPool};
+use crate::index::{ChunkMeta, LexicalIndex, MatchedTerms, Snapshot, StringId, StringPool};
 use crate::progress::Printer;
 use crate::score::{
     self, Aggregate, Breakdown, DecayBasis, DocEvidence, Intent, IntentPolicy, ScopeFilter,
@@ -341,9 +341,11 @@ pub(crate) fn rank(
     // With `--explain` the scorer also returns the terms each chunk matched, so
     // coordination is a property of the scorer's own pass and nothing is
     // re-walked. Without it the mask is empty and costs no allocation. A mode
-    // other than `max` reads the same evidence, so it asks for it as well.
+    // other than `max` reads the same evidence, so it asks for it as well, and
+    // the strict query needs it to know which documents hold every term.
     let aggregate = config.scoring.aggregate;
-    let collect = options.explain || aggregate != Aggregate::Max;
+    let strict = config.search.require_terms == RequireTerms::Document;
+    let collect = options.explain || aggregate != Aggregate::Max || strict;
     let (scores, reference, matched) = prepared.index.score_query_matched(&query_terms, collect);
     let mut evidence: Option<Vec<DocEvidence>> = collect.then(|| {
         (0..docs.len())
@@ -397,10 +399,21 @@ pub(crate) fn rank(
 
     let mut ranked = score::rank_documents(&docs, &chunk_to_doc, &chunk_ids, &breakdowns);
     apply_aggregate(&mut ranked, &docs, evidence.as_deref(), &config.scoring);
-    let matched = ranked.len();
+    let ranked_count = ranked.len();
+    let strict_docs = strict.then(|| {
+        StrictDocs::new(
+            &prepared.index,
+            &prepared.snapshot,
+            &map,
+            docs.len(),
+            &query_terms,
+            &matched,
+        )
+    });
     let mut hits = Vec::new();
+    let mut fill = Vec::new();
     for winner in ranked {
-        if hits.len() >= options.limit {
+        if !strict && hits.len() >= options.limit {
             break;
         }
         let Some(doc_index) = docs.iter().position(|doc| doc.id == winner.doc.id) else {
@@ -409,13 +422,41 @@ pub(crate) fn rank(
         let found = occurrences[doc_index]
             .iter()
             .find(|(id, ordinal, _)| *id == winner.chunk_id && *ordinal == winner.ordinal);
-        if let Some((_, ordinal, chunk_index)) = found {
-            hits.push(Hit {
-                doc_index,
-                chunk_index: *chunk_index,
-                ordinal: *ordinal,
-                breakdown: winner.breakdown,
-            });
+        let Some((_, ordinal, chunk_index)) = found else {
+            continue;
+        };
+        let hit = Hit {
+            doc_index,
+            chunk_index: *chunk_index,
+            ordinal: *ordinal,
+            breakdown: winner.breakdown,
+            strict: None,
+        };
+        if let Some(strict_docs) = strict_docs.as_ref() {
+            let kept = strict_docs.holds(doc_index);
+            let queue = if kept { &mut hits } else { &mut fill };
+            if queue.len() < options.limit {
+                queue.push(hit.with_strict(kept));
+            }
+            if hits.len() >= options.limit {
+                break;
+            }
+        } else {
+            hits.push(hit);
+        }
+    }
+    if let Some(strict_docs) = strict_docs.as_ref() {
+        // The fill reaches the smaller of the configured minimum and `--limit`,
+        // and it appends, so a survivor never moves down a rank.
+        let target = config.search.min_results.min(options.limit);
+        for hit in fill {
+            if hits.len() >= target {
+                break;
+            }
+            if strict_docs.holds(hit.doc_index) {
+                continue;
+            }
+            hits.push(hit);
         }
     }
 
@@ -466,10 +507,10 @@ pub(crate) fn rank(
             intent_name(intent)
         ));
     }
-    if matched > hits.len() {
+    if ranked_count > hits.len() {
         notes.push(format!(
             "{} more document(s) have relevance > 0; raise --limit to see them",
-            matched - hits.len()
+            ranked_count - hits.len()
         ));
     }
     if options.scope_only {
@@ -502,6 +543,74 @@ pub(crate) fn rank(
         // A mode other than `max` needs the evidence; only the flag reports it.
         evidence: evidence.filter(|_| options.explain),
     })
+}
+
+/// Which documents hold every query term under `require_terms = "document"`.
+///
+/// The evidence is document-wide on purpose: a term in any one of a document's
+/// chunks counts for the whole document (R3-4). A term the index never saw
+/// cannot be held by any document, so then no document survives and the fill
+/// answers.
+struct StrictDocs {
+    holds: Vec<bool>,
+}
+
+impl StrictDocs {
+    fn new(
+        index: &LexicalIndex,
+        snapshot: &Snapshot,
+        map: &[Option<usize>],
+        documents: usize,
+        terms: &[&str],
+        matched: &MatchedTerms,
+    ) -> Self {
+        // A bit is set only for a term the index holds. Comparing that count
+        // with the distinct query terms is what catches an unseen term, which
+        // no document can hold.
+        let mut indexed = BTreeSet::new();
+        for term in terms {
+            if let Some(id) = index.pool().lookup(term)
+                && index.terms().get(id.as_usize()).is_some()
+            {
+                indexed.insert(id);
+            }
+        }
+        let distinct: BTreeSet<&str> = terms.iter().copied().collect();
+        if matched.words == 0 || indexed.len() != distinct.len() {
+            return Self {
+                holds: vec![false; documents],
+            };
+        }
+
+        let mut masks = vec![0_u64; documents.saturating_mul(matched.words)];
+        for (chunk, meta) in snapshot.chunks.iter().enumerate() {
+            let Some(Some(doc)) = map.get(meta.doc as usize) else {
+                continue;
+            };
+            let start = doc.saturating_mul(matched.words);
+            for (word, bits) in matched.of(chunk).iter().enumerate() {
+                if let Some(slot) = masks.get_mut(start.saturating_add(word)) {
+                    *slot |= bits;
+                }
+            }
+        }
+        let required = indexed.len();
+        let holds = (0..documents)
+            .map(|doc| {
+                let start = doc.saturating_mul(matched.words);
+                masks
+                    .get(start..start.saturating_add(matched.words))
+                    .is_some_and(|words| {
+                        words.iter().map(|word| word.count_ones()).sum::<u32>() as usize == required
+                    })
+            })
+            .collect();
+        Self { holds }
+    }
+
+    fn holds(&self, doc: usize) -> bool {
+        self.holds.get(doc).copied().unwrap_or(false)
+    }
 }
 
 /// Applies the document's aggregate factor, then re-sorts (R2 plan §2.2).
@@ -1212,6 +1321,17 @@ pub struct Hit {
     pub ordinal: u32,
     /// Every factor of the score (§3.2).
     pub breakdown: Breakdown,
+    /// `Some("kept")` or `Some("fill")` under the strict query, `None` when
+    /// the mode is `off` (§7.2, R3-2).
+    pub(crate) strict: Option<&'static str>,
+}
+
+impl Hit {
+    /// Marks how the strict query produced this row.
+    fn with_strict(mut self, kept: bool) -> Self {
+        self.strict = Some(if kept { "kept" } else { "fill" });
+        self
+    }
 }
 
 /// Everything the one report is built from: a computed answer and its sources.
@@ -1433,7 +1553,7 @@ impl HitDto {
             explain: answer
                 .evidence
                 .and_then(|evidence| evidence.get(hit.doc_index))
-                .map(ExplainDto::new),
+                .map(|evidence| ExplainDto::new(evidence, hit.strict)),
             chunk_id: chunk.id.to_hex(),
             ordinal: hit.ordinal,
             span: chunk.span,
@@ -1456,16 +1576,21 @@ struct ExplainDto {
     total: usize,
     chunks: usize,
     chunks_matching: usize,
+    /// `"kept"` for a document that held every term, `"fill"` for one the fill
+    /// appended. Absent when `require_terms = "off"` (R3-2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strict: Option<&'static str>,
 }
 
 impl ExplainDto {
-    fn new(evidence: &DocEvidence) -> Self {
+    fn new(evidence: &DocEvidence, strict: Option<&'static str>) -> Self {
         Self {
             top: evidence.top.clone(),
             coordination: evidence.coordination,
             total: evidence.total,
             chunks: evidence.chunks,
             chunks_matching: evidence.chunks_matching,
+            strict,
         }
     }
 }
