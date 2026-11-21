@@ -324,6 +324,7 @@ fn rank(
                 chunk_index,
                 ordinal,
                 breakdown,
+                strict: None,
             })
         })
         .collect();

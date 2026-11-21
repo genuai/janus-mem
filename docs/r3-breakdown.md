@@ -132,7 +132,9 @@ min_results = 3                        the fill threshold
 With `require_terms = "document"`:
 
 1. Rank every document as today.
-2. Keep the documents whose own text contains every query term, after stopword removal and stemming.
+2. Keep the documents whose own text contains every query term, after stemming. Stopwords are
+   included: this engine has no stoplist (R3-19), so a question that says `when` requires `when` in
+   the document.
 3. Return them in the ordinary order.
 4. If fewer than `min_results` survive, append documents from the unfiltered ordinary order until the
    count reaches `min_results`.
@@ -191,7 +193,9 @@ the same query before the phase.
 **Case 2.4.** A query of one term behaves the same in both modes, apart from the fill.
 
 **Case 2.5.** A query whose every term appears in fewer than `min_results` documents returns
-`min_results` results, and the fill is visible in `--explain` as a per-result flag.
+`min_results` results, and the fill is visible in `--explain` as a per-result flag: `explain.strict`
+is `kept` for a survivor and `fill` for a filled row, and the field is absent when the mode is `off`
+(R3-23).
 
 **Case 2.6.** An unknown value for `require_terms` is a config warning and falls back to `"off"`, in
 the same shape as R2b-2's decay mode.
@@ -235,6 +239,9 @@ phase measures it rather than assuming.
 | R3-20 | The stemming rule is stated in SPEC §7.2, not §3.3 | §3 of SPEC has no §3.3; §7.2 is where the lexical layer and the tokenizer live, beside D20 |
 | R3-21 | Case 1.7's instrument is `janus index --json`, not `janus scan --json` | `scan` reports no term count; the index receipt does, beside the document and chunk counts |
 | R3-22 | The phase ships as two PRs and is over the phase ceilings: logic 330 / 250, tests 500 / 400 | one tokenizer serves both sides, so the rule, the format and every golden move together; the split at the seam keeps the first PR behaviour-free (223 / 83) and the second carries the evidence (107 / 417). The counter charges a deletion to logic and counts a golden move on both sides, which is 96 of the 500 |
+| R3-23 | The strict marker is `explain.strict`, with the value `kept` or `fill` | one field names both outcomes; it is absent when the mode is `off`, so that payload stays byte-identical |
+| R3-24 | The corpus file's `[search]` holds `require_terms` and `min_results`; a workspace file's `[search]` holds `archived_weight` and `allow_cross_corpus_links` | a corpus and a workspace are different files and never share a table, so the reused name cannot collide |
+| R3-25 | R3-2 ships as two PRs, split at the declared seam: the keys first, the filter and fill second | the combined work is logic 298 / 200 and tests 338 / 300, over the phase ceiling; each PR is under it at logic 121 / 66 and 174 / 272, so the reviewer reads one reviewable unit at a time |
 
 ## 5. Phases
 
@@ -467,3 +474,53 @@ surface form. The ten largest groups, by distinct surface forms: 16, 14, 14, 14,
 **Not done here.** The strict query and its two config keys (R3-2), any score, weight, authority,
 decay, chunker or status change, `--explain`, and the 22-question blind judge (R3-3). The default
 that follows from these numbers is R3-2's to decide against §2.3, not this phase's.
+
+### R3-2 — the strict query
+
+**Built.** `[search] require_terms` (`off` | `document`, default `off`) and `[search] min_results`
+(default 3) are read from the corpus file. `require_terms = "document"` ranks every document as
+before, keeps a document only when its own text holds every stemmed query term in any of its chunks,
+and returns the survivors in the ordinary order. Fewer than `min(min_results, --limit)` survivors
+means the fill appends from the unfiltered ordinary order, skipping rows already returned.
+`--explain` marks each row `kept` or `fill` in `explain.strict` (R3-23); the field is absent with
+`off`. An unknown `require_terms` value warns and falls back to `off`; `min_results` below one, or
+not a whole number, warns and falls back to 3. The raw value is read as a signed TOML value first, so
+`-1` is a warning and not a parse failure. The term evidence is collected only under `"document"`,
+so the `"off"` payload stays byte-identical to the recorded one. The corpus `[search]` table and the
+workspace `[search]` table are different files and never share a key list (R3-24).
+
+**Size.** Two PRs (R3-25). The keys and their warnings: logic 121 / 200, tests 66 / 300. The filter,
+the fill and the explain marker: logic 174 / 200, tests 272 / 300. Phase total **logic 295 / 200,
+tests 338 / 300**.
+
+**Measured.** Both columns on the same copies, one binary, grades mechanical: the gold path at rank
+1, at 2–3, or neither.
+
+| instrument | `off` | `document` |
+|---|---|---|
+| repository packet `tests/eval/repo-ten.jsonl` | top-1 2/10, top-3 8/10 | top-1 2/10, top-3 8/10 |
+| private packet, 10 questions | top-1 3/10, top-3 5/10 | top-1 3/10, top-3 5/10 |
+| five canaries | 5/5 at rank 1 and in the top three | 4/5 at rank 1 and in the top three |
+
+Corpora: the repository copy 24 documents; the private copy 2,614 documents and 34,631 chunks. Both
+ran lexical only. p50 on the private copy, 30 warm runs each, release build: `off` 145.4 ms,
+`document` 148.0 ms, a ratio of **1.018×**, under the 1.20× bar and under 300 ms.
+
+**The default.** The repository packet reached 2/10 and 8/10 with `"document"` on, below the 4/10
+and 9/10 bar, so §2.3's second branch fired: the shipped default stays `"off"`, and this repository's
+`janus.toml` sets `"document"` so the dogfood corpus keeps the measured behaviour. §7 C3 rejects a
+setting that loses a canary, and `"document"` loses one; the two coexist because §2.3 chooses the
+shipped default for users, while `janus.toml` is this corpus's opt-in and never ships to another
+corpus. The private packet did not move. The canaries veto `"document"` as a shipped default: one of
+the five left the top three with the mode on, while `"off"` kept all five at rank 1.
+
+**The canary's cause, and why the mode is not inert.** The lost canary's question contains the
+function word `when`, and its gold document does not. Because every query term is required, stopwords
+included, the filter drops the document that ranked first without the mode; three notes that happen
+to contain every function word take the top three. With the function words removed from the same
+query, the gold document returns at rank 1 on the same corpus and the same build. A future stoplist
+is a different phase with its own measurement (R3-19); R3-2 does not add one.
+
+**Not done here.** Any score, weight, authority, decay, status-gate, supersession, tie-break,
+chunker or tokenizer change. No new CLI flag: the mode comes from the corpus config. The 22-question
+blind judge and the record are R3-3.

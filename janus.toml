@@ -150,6 +150,23 @@ title_boost = 1.0
 # close the measured 33.3% gap. The built-in default is the same.
 aggregate = "max"
 
+[search]
+# The corpus's query matching. This table is NOT the workspace's `[search]`:
+# a workspace file holds `archived_weight` there, and the two files never mix.
+#
+# `document` keeps only a document whose own text holds every query term, then
+# fills from the ordinary ranking when fewer than `min_results` survive. `off`
+# keeps every document the ordinary ranking admits. A value other than those
+# two warns and falls back to `off`.
+#
+# This corpus measured 2/10 at rank 1 and 8/10 in the top three with
+# `document`, against the 4/10 and 9/10 bar. The shipped default is `off`; this
+# line keeps the measured dogfood behaviour on this corpus.
+require_terms = "document"
+# The fill threshold. A value of zero, a negative value or a non-number warns
+# and falls back to 3.
+min_results = 3
+
 [embedding]
 enabled = true
 model = "AllMiniLML6V2"
