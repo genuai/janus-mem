@@ -148,7 +148,10 @@ fn handshake(params: &Value) -> Result<Value, Error> {
     Ok(json!({
         "protocolVersion": version,
         "capabilities": { "tools": {} },
-        "serverInfo": { "name": "janus-mem", "version": env!("CARGO_PKG_VERSION") },
+        "serverInfo": {
+            "name": "janus-mem",
+            "version": crate::version::reported_version(),
+        },
         "instructions": protocol::INSTRUCTIONS,
     }))
 }
