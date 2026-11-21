@@ -19,7 +19,7 @@ use janus_mem::api::{Call, Tool};
 use janus_mem::clock::Clock;
 use janus_mem::config::Config;
 use janus_mem::engine::{CacheStats, Engine, Response};
-use janus_mem::index::store::Lock;
+use janus_mem::index::{FORMAT_VERSION, store::Lock};
 use serde_json::{Value, json};
 
 const ALPHA: &str = "---\ntitle: Alpha\ndate: 2024-01-01\n---\n\nredis cache\n";
@@ -347,4 +347,71 @@ fn case_7_2b_types_returns_only_the_named_types() {
     // Without the filter, every fact type is returned, newest first by authority.
     let all = engine.call(&Call::new(Tool::AuthoritativeFacts, json!({})));
     assert_eq!(paths(&all).len(), 3, "{}", all.json);
+}
+
+// ─────────────────────────────── the cold manifest ─────────────────────────
+
+/// A manifest format this process does not speak, written over the one on disk.
+fn cold_manifest(root: &Path) -> std::io::Result<()> {
+    let path = root.join(".janus").join("manifest.json");
+    let text = fs::read_to_string(&path)?;
+    let mut manifest: Value = serde_json::from_str(&text)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    manifest["format_version"] = json!(FORMAT_VERSION - 1);
+    let text = serde_json::to_string(&manifest).expect("encode the manifest");
+    fs::write(&path, text)
+}
+
+/// Dogfood 2026-11-21, item 1: a long-lived `janus mcp` server answered
+/// `index_needs_full_build` for the life of the process after the on-disk
+/// manifest stopped matching its format, while the CLI in the same vault
+/// refreshed and worked. The suspect was a manifest cached at startup.
+///
+/// The engine re-verifies the disk on every call, so the refusal is a fact of
+/// the disk, not of the cache: a cold mismatch refuses on every call, and the
+/// same engine instance answers again once `janus index` repairs the manifest.
+/// No restart. (M4D §3.3: a read never cold-builds; SPEC §8.3.)
+#[test]
+fn a_cold_manifest_mismatch_refuses_and_self_heals_after_janus_index() {
+    let dir = vault();
+    let root = dir.path();
+    let engine = engine(root);
+    let params = json!({"query": "redis", "intent": "history"});
+
+    // One working search; the index is built on the first read.
+    let before = engine.call(&search(params.clone()));
+    assert_eq!(paths(&before), vec!["notes/alpha.md"]);
+
+    // The disk now names a format this process does not speak: an older
+    // writer, or an editor, is what could put one there.
+    cold_manifest(root).expect("write the mismatched manifest");
+
+    // Every call re-verifies the disk, so every call refuses, with the reason
+    // that names the command that cures it. A failed load is not cached: the
+    // counters only count misses, and the next call decides again.
+    for call in 0..2 {
+        let refused = engine.call(&search(params.clone()));
+        assert!(!refused.ok, "call {call}: {}", refused.json);
+        assert_eq!(
+            refused.code,
+            Some("index_needs_full_build"),
+            "call {call}: {}",
+            refused.json
+        );
+        let expected = format!(
+            "index needs a full build: run janus index (format_version {} != {})",
+            FORMAT_VERSION - 1,
+            FORMAT_VERSION
+        );
+        assert_eq!(refused.json["message"], expected, "call {call}");
+    }
+    assert_eq!(engine.cache(), CacheStats { hits: 0, misses: 3 });
+
+    // The command the refusal names. Another process, same corpus.
+    common::index(root);
+
+    // The same engine instance, never restarted: the repaired disk is a healed
+    // server, because the manifest on disk is read on every call.
+    let healed = engine.call(&search(params));
+    assert_eq!(paths(&healed), vec!["notes/alpha.md"]);
 }
