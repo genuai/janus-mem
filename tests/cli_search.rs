@@ -1411,11 +1411,29 @@ fn case_7_4_include_superseded_admits_what_the_status_gate_hid() {
     // The flag admits `status-lies.md`, whose window is closed, so it also
     // proves that the flag cancels the window gate (M5-9).
     let vault = graph_ready();
+    // `wins` stems to `win`, and this fixture's `HashEmbedder` test double
+    // tokenizes with the same tokenizer: its bag of words turns the query into
+    // `win` and the stored documents into their stems, so the blend admits two
+    // more rows with no lexical match. A real model embeds the raw text, where
+    // `wins` and `win` are different tokens, so its vectors do not move with the
+    // stem and no product claim rests on those two rows. The case is about the
+    // status gate, so it pins the window-closed document's rank in both runs
+    // rather than the whole list.
+    let gated = search_json(vault.path(), &["wins", "--intent", "current"]);
+    assert!(
+        !result_paths(&gated).contains(&"bad/status-lies.md".to_owned()),
+        "the closed window hides it without the flag: {gated}"
+    );
+
     let flagged = search_json(
         vault.path(),
         &["wins", "--intent", "current", "--include-superseded"],
     );
-    assert_eq!(result_paths(&flagged), ["bad/status-lies.md"], "{flagged}");
+    assert_eq!(
+        result_paths(&flagged).first().map(String::as_str),
+        Some("bad/status-lies.md"),
+        "the flag admits the window-closed document, at rank 1: {flagged}"
+    );
 }
 
 #[test]

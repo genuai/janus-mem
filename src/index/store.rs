@@ -1742,27 +1742,15 @@ mod tests {
     /// R3-1: the manifest writes the rule it built with, and reads both rules.
     #[test]
     fn the_tokenizer_fingerprint_writes_its_rule_and_reads_both() {
-        let current = Tokenizer::new().fingerprint();
-        let json = serde_json::to_string(&current).expect("serialize");
-        assert_eq!(json, r#"["v1","none"]"#);
-        assert_eq!(current.stemmer.code(), 0);
-
-        let snowball = TokenizerFingerprint {
-            algorithm: "v1",
-            stemmer: Stemmer::Snowball,
-        };
-        assert_eq!(
-            serde_json::to_string(&snowball).expect("serialize"),
-            r#"["v1","snowball"]"#,
-            "the persisted name is the rule's own"
-        );
-        assert_eq!(snowball.stemmer.code(), 1);
+        let snowball = Tokenizer::new().fingerprint();
+        let json = serde_json::to_string(&snowball).expect("serialize");
+        assert_eq!(json, r#"["v1","snowball"]"#);
 
         let old: TokenizerFingerprint =
             serde_json::from_str(r#"["v1","none"]"#).expect("a 7 index stays readable");
         assert_eq!(old.stemmer, Stemmer::None);
         let same: TokenizerFingerprint = serde_json::from_str(&json).expect("read back");
-        assert_eq!(same, current);
+        assert_eq!(same, snowball);
 
         let error = serde_json::from_str::<TokenizerFingerprint>(r#"["v1","porter"]"#)
             .expect_err("an unknown rule is refused");
@@ -1859,12 +1847,13 @@ mod tests {
 
         let mut cases: Vec<(Manifest, MismatchField, &str)> = Vec::new();
 
+        // The previous layout, which is the one a user upgrading will hold.
         let mut patched = manifest.clone();
-        patched.format_version = FORMAT_VERSION + 1;
+        patched.format_version = FORMAT_VERSION - 1;
         cases.push((
             patched,
             MismatchField::FormatVersion,
-            "format_version 8 != 7",
+            "format_version 7 != 8",
         ));
 
         let mut patched = manifest.clone();
@@ -1875,7 +1864,7 @@ mod tests {
         cases.push((
             patched,
             MismatchField::Tokenizer,
-            "tokenizer v2/none != v1/none",
+            "tokenizer v2/none != v1/snowball",
         ));
 
         let mut patched = manifest.clone();

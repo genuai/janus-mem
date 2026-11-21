@@ -214,7 +214,7 @@ fn index_writes_vectors_f32_that_match_the_manifest() {
 
     let bytes = fs::read(vault.path().join(".janus/vectors.f32")).expect("the payload exists");
     let chunks = report["chunks"].as_u64().expect("chunks");
-    assert_eq!(manifest["format_version"], 7);
+    assert_eq!(manifest["format_version"], 8);
     assert_eq!(manifest["embedder"]["name"], "hash-64");
     assert_eq!(manifest["embedder"]["dim"], 64);
     assert_eq!(manifest["vectors_len"], bytes.len() as u64);
@@ -408,7 +408,7 @@ fn a_format_version_2_manifest_is_refused_with_one_line_and_not_rebuilt() {
         lines[0].contains("index needs a full build: run janus index"),
         "{stderr:?}"
     );
-    assert!(lines[0].contains("format_version 2 != 7"), "{stderr:?}");
+    assert!(lines[0].contains("format_version 2 != 8"), "{stderr:?}");
     assert_eq!(
         dir_snapshot(&vault.path().join(".janus")),
         before,
@@ -449,6 +449,59 @@ fn janus_index_rebuilds_a_format_version_2_manifest_to_the_current_version() {
     let output = run(vault.path(), &["search", "cache"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+}
+
+// Case 1.4 (R3 §3.1): a stored index one layout behind is refused on a read
+// with one line and no write, and `janus index` cures it in one rebuild.
+#[test]
+fn case_1_4_an_index_at_version_7_is_refused_once_and_rebuilt_once() {
+    let vault = fixture_vault();
+    index(vault.path());
+    assert_eq!(
+        manifest(vault.path())["format_version"],
+        serde_json::json!(8)
+    );
+    patch_manifest(vault.path(), |manifest| {
+        manifest["format_version"] = serde_json::json!(7)
+    });
+    let before = dir_snapshot(&vault.path().join(".janus"));
+
+    let output = run(vault.path(), &["search", "cache"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(
+        lines.len(),
+        1,
+        "exactly one line, never a trace: {stderr:?}"
+    );
+    assert!(
+        lines[0].contains("format_version 7 != 8"),
+        "the line names both versions: {stderr:?}"
+    );
+    assert_eq!(
+        dir_snapshot(&vault.path().join(".janus")),
+        before,
+        "a refused read writes nothing"
+    );
+
+    let report = receipt(vault.path(), &["--json"]);
+    assert_eq!(
+        report["docs"],
+        common::FIXTURE_DOCUMENTS,
+        "the one rebuild covers the corpus: {report}"
+    );
+    assert_eq!(
+        manifest(vault.path())["format_version"],
+        serde_json::json!(janus_mem::index::FORMAT_VERSION)
+    );
+    let output = run(vault.path(), &["search", "cache"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "",
+        "the next read adopts the generation without a line"
+    );
 }
 
 #[test]

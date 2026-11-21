@@ -47,9 +47,12 @@ pub use lexical::{LexicalIndex, MatchedTerms, squash};
 /// Version 6 (M5 P6) adds `DocMeta::hint`. Version 7 (R2b-1) changes what a
 /// stored date means: a full date inside a file stem is now read, so an index
 /// built before it keeps a `none` where the ladder now resolves a date, and no
-/// other rebuild trigger fires. An older index is refused by `Expected::check`
-/// and rebuilt with one warning, never misread.
-pub const FORMAT_VERSION: u16 = 7;
+/// other rebuild trigger fires. Version 8 (R3-1) changes what a stored term
+/// means: every term is now the Snowball English stem of the folded word, so an
+/// index built before it holds unstemmed terms that would match a query on the
+/// wrong terms. An older index is refused by `Expected::check` and rebuilt with
+/// one warning, never misread.
+pub const FORMAT_VERSION: u16 = 8;
 
 /// The compact persisted status (§3.2); the resolver's `Status` is reused.
 pub use crate::document::Status as StatusCode;

@@ -13,11 +13,51 @@ expression: snapshot_json(&text)
   "intent": "history",
   "limit": 3,
   "notes": [
-    "1 more document(s) have relevance > 0; raise --limit to see them"
+    "2 more document(s) have relevance > 0; raise --limit to see them"
   ],
   "ok": true,
   "query": "cache",
   "results": [
+    {
+      "breadcrumb": [
+        "Cache revisited"
+      ],
+      "chunk_id": "c6bcc6719b62c49c66e8dc99fc4c3cf22b6f15c1b3fe3f1f27e5e4d788a75396",
+      "content_hash": "9278b0cfd9cccf91bf4b559fd26e85abf5f7dab3d75f32342a97164d377e0467",
+      "date": "2025-02-01",
+      "date_source": "filename",
+      "effective_from": null,
+      "effective_status": "superseded",
+      "id": "c64418894b25cfc133c800f916942b66",
+      "ordinal": 0,
+      "path": "<vault>/decisions/2025-02-01-cache-revisited.md",
+      "rank": 1,
+      "rel_path": "decisions/2025-02-01-cache-revisited.md",
+      "scope": "global",
+      "scores": {
+        "authority": 1.5,
+        "decay": 1.0,
+        "final": 1.5778324764571092,
+        "lexical": 0.6518883116776084,
+        "relevance": 1.051888317638073,
+        "semantic": 0.4000000059604645,
+        "status_factor": 1.0,
+        "title_boost": 2.0,
+        "type_authority": 1.5
+      },
+      "shared_with": [],
+      "span": [
+        0,
+        81
+      ],
+      "status": "superseded",
+      "tags": [],
+      "title": "Cache revisited",
+      "tokens": 15,
+      "type": "decision",
+      "valid_from": "2025-02-01",
+      "valid_to": null
+    },
     {
       "breadcrumb": [
         "Redis cache"
@@ -31,16 +71,16 @@ expression: snapshot_json(&text)
       "id": "d97e653f4a2dd60ea5d426b27d260e63",
       "ordinal": 0,
       "path": "<vault>/decisions/2024-12-01-redis-cache.md",
-      "rank": 1,
+      "rank": 2,
       "rel_path": "decisions/2024-12-01-redis-cache.md",
       "scope": "global",
       "scores": {
         "authority": 1.5,
         "decay": 1.0,
-        "final": 1.812766808798521,
+        "final": 1.4807165300156764,
         "lexical": 0.6538110100763435,
-        "relevance": 1.2085112058656806,
-        "semantic": 0.5547001957893372,
+        "relevance": 0.9871443533437844,
+        "semantic": 0.3333333432674408,
         "status_factor": 1.0,
         "title_boost": 2.0,
         "type_authority": 1.5
@@ -71,16 +111,16 @@ expression: snapshot_json(&text)
       "id": "2e85ad7f373d6a46959b68701c2fba40",
       "ordinal": 0,
       "path": "<vault>/decisions/2024-11-02-postgres-cache.md",
-      "rank": 2,
+      "rank": 3,
       "rel_path": "decisions/2024-11-02-postgres-cache.md",
       "scope": "global",
       "scores": {
         "authority": 1.5,
         "decay": 1.0,
-        "final": 1.770937202627173,
+        "final": 0.9754420203514008,
         "lexical": 0.6502946802342672,
-        "relevance": 1.180624801751449,
-        "semantic": 0.5303301215171814,
+        "relevance": 0.6502946802342672,
+        "semantic": 0.0,
         "status_factor": 1.0,
         "title_boost": 2.0,
         "type_authority": 1.5
@@ -97,46 +137,6 @@ expression: snapshot_json(&text)
       "type": "decision",
       "valid_from": "2024-11-02",
       "valid_to": "2025-02-01"
-    },
-    {
-      "breadcrumb": [
-        "Cache revisited"
-      ],
-      "chunk_id": "c6bcc6719b62c49c66e8dc99fc4c3cf22b6f15c1b3fe3f1f27e5e4d788a75396",
-      "content_hash": "9278b0cfd9cccf91bf4b559fd26e85abf5f7dab3d75f32342a97164d377e0467",
-      "date": "2025-02-01",
-      "date_source": "filename",
-      "effective_from": null,
-      "effective_status": "superseded",
-      "id": "c64418894b25cfc133c800f916942b66",
-      "ordinal": 0,
-      "path": "<vault>/decisions/2025-02-01-cache-revisited.md",
-      "rank": 3,
-      "rel_path": "decisions/2025-02-01-cache-revisited.md",
-      "scope": "global",
-      "scores": {
-        "authority": 1.5,
-        "decay": 1.0,
-        "final": 0.9778324675164126,
-        "lexical": 0.6518883116776084,
-        "relevance": 0.6518883116776084,
-        "semantic": 0.0,
-        "status_factor": 1.0,
-        "title_boost": 2.0,
-        "type_authority": 1.5
-      },
-      "shared_with": [],
-      "span": [
-        0,
-        81
-      ],
-      "status": "superseded",
-      "tags": [],
-      "title": "Cache revisited",
-      "tokens": 15,
-      "type": "decision",
-      "valid_from": "2025-02-01",
-      "valid_to": null
     }
   ],
   "taken_ms": 0,

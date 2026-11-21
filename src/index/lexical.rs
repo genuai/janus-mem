@@ -400,6 +400,10 @@ mod tests {
     use crate::id::{ChunkId, DocId};
     use proptest::prelude::*;
 
+    /// The stored form of `cache`. These tests query the term table directly, so
+    /// they spell the stem Snowball English produces rather than the word.
+    const CACHE: &str = "cach";
+
     /// `n` identical chunks, for tests that only need a fixed `N`.
     fn index_with_n_chunks(n: usize) -> LexicalIndex {
         let texts = vec!["filler"; n];
@@ -449,7 +453,7 @@ mod tests {
             let index = LexicalIndex::build(&[text.as_str()]);
             assert!((index.avgdl() - 10.0).abs() < 1e-12);
 
-            let (scores, _) = index.score_query(&["cache"]);
+            let (scores, _) = index.score_query(&[CACHE]);
             let ratio = scores[0] / index.idf(1);
             assert!(
                 (ratio - expected).abs() < 1e-9,
@@ -464,8 +468,8 @@ mod tests {
     #[test]
     fn query_term_repetition_is_linear_unlike_tf() {
         let index = LexicalIndex::build(&["cache"]);
-        let (single, single_ref) = index.score_query(&["cache"]);
-        let (double, double_ref) = index.score_query(&["cache", "cache"]);
+        let (single, single_ref) = index.score_query(&[CACHE]);
+        let (double, double_ref) = index.score_query(&[CACHE, CACHE]);
 
         // Each query occurrence contributes bm25(t, c) again, with no saturation.
         assert!((double[0] - 2.0 * single[0]).abs() < 1e-12);
@@ -486,8 +490,8 @@ mod tests {
         assert!((avgdl_10.avgdl() - 10.0).abs() < 1e-12);
         assert!((avgdl_20.avgdl() - 20.0).abs() < 1e-12);
 
-        let (scores_10, _) = avgdl_10.score_query(&["cache"]);
-        let (scores_20, _) = avgdl_20.score_query(&["cache"]);
+        let (scores_10, _) = avgdl_10.score_query(&[CACHE]);
+        let (scores_20, _) = avgdl_20.score_query(&[CACHE]);
         let ratio_10 = scores_10[0] / avgdl_10.idf(1);
         let ratio_20 = scores_20[0] / avgdl_20.idf(1);
 
@@ -508,8 +512,8 @@ mod tests {
         assert!((short_index.avgdl() - 10.0).abs() < 1e-12);
         assert!((long_index.avgdl() - 10.0).abs() < 1e-12);
 
-        let (short_scores, _) = short_index.score_query(&["cache"]);
-        let (long_scores, _) = long_index.score_query(&["cache"]);
+        let (short_scores, _) = short_index.score_query(&[CACHE]);
+        let (long_scores, _) = long_index.score_query(&[CACHE]);
         let short_ratio = short_scores[0] / short_index.idf(1);
         let long_ratio = long_scores[0] / long_index.idf(1);
 
@@ -556,7 +560,7 @@ mod tests {
         // (3 + 2 + 3) / 3 = 8/3.
         assert!((index.avgdl() - 8.0 / 3.0).abs() < 1e-12);
 
-        let cache = index.pool.lookup("cache").unwrap().as_usize();
+        let cache = index.pool.lookup(CACHE).unwrap().as_usize();
         let store = index.pool.lookup("store").unwrap().as_usize();
         let idx = index.pool.lookup("index").unwrap().as_usize();
         let disk = index.pool.lookup("disk").unwrap().as_usize();
@@ -590,7 +594,7 @@ mod tests {
         //   0.47000362924573563 * 2 * 2.2 / 3.3125 = 0.6243067075264112.
         // store: 1 + 1.2*(0.25 + 0.75*9/8) = 2.3125, so
         //   0.47000362924573563 * 2.2 / 2.3125 = 0.44713858782297017.
-        let (scores, s_ref) = index.score_query(&["cache", "store"]);
+        let (scores, s_ref) = index.score_query(&[CACHE, "store"]);
         assert!((scores[0] - 1.071_445_295_349_381_4).abs() < 1e-9);
         assert!((scores[1] - 0.523_548_346_501_579).abs() < 1e-9);
         assert!((scores[2] - 0.447_138_587_822_970_17).abs() < 1e-9);
@@ -621,7 +625,7 @@ mod tests {
         assert!((idf - 0.133_531).abs() < 1e-6);
         assert!(idf > 0.0);
 
-        let (scores, s_ref) = index.score_query(&["cache"]);
+        let (scores, s_ref) = index.score_query(&[CACHE]);
         assert!((s_ref - idf).abs() < 1e-12);
         for score in scores {
             assert!(score > 0.0);
@@ -630,13 +634,15 @@ mod tests {
 
     #[test]
     fn prefix_terms_do_not_substring_match() {
-        let index = LexicalIndex::build(&["caching", "cache"]);
-        let (absent, absent_ref) = index.score_query(&["cach"]);
+        // `alpha` is a prefix of `alphabet`, and Snowball English leaves both
+        // alone, so the two stay distinct terms.
+        let index = LexicalIndex::build(&["alphabet", "alpha"]);
+        let (absent, absent_ref) = index.score_query(&["alph"]);
         assert!((absent[0] - 0.0).abs() < 1e-12);
         assert!((absent[1] - 0.0).abs() < 1e-12);
         assert!((absent_ref - 0.0).abs() < 1e-12);
 
-        let (exact, _) = index.score_query(&["cache"]);
+        let (exact, _) = index.score_query(&["alpha"]);
         assert!((exact[0] - 0.0).abs() < 1e-12);
         assert!(exact[1] > 0.0);
     }
@@ -644,8 +650,8 @@ mod tests {
     #[test]
     fn absent_query_term_is_skipped_entirely() {
         let index = LexicalIndex::build(&["cache store"]);
-        let (without, ref_without) = index.score_query(&["cache"]);
-        let (with, ref_with) = index.score_query(&["cache", "missing"]);
+        let (without, ref_without) = index.score_query(&[CACHE]);
+        let (with, ref_with) = index.score_query(&[CACHE, "missing"]);
 
         assert!((with[0] - without[0]).abs() < 1e-12);
         assert!((ref_with - ref_without).abs() < 1e-12);
@@ -667,7 +673,7 @@ mod tests {
     #[test]
     fn a_chunk_with_no_tokens_scores_zero() {
         let index = LexicalIndex::build(&["cache", ""]);
-        let (scores, _) = index.score_query(&["cache"]);
+        let (scores, _) = index.score_query(&[CACHE]);
         assert!(scores[0] > 0.0);
         // tf = 0 for chunk 1: a constant zero, not a very small score.
         assert!((scores[1] - 0.0).abs() < 1e-12);
@@ -677,15 +683,14 @@ mod tests {
     fn the_masks_name_the_distinct_terms_in_query_order() {
         // Two chunks: the first holds both terms, the second holds one.
         let index = LexicalIndex::build(&["cache store", "store"]);
-        let (_, _, matched) = index.score_query_matched(&["cache", "store"], true);
+        let (_, _, matched) = index.score_query_matched(&[CACHE, "store"], true);
 
         assert_eq!(matched.words, 1, "two terms, one word");
         assert_eq!(count(matched.of(0)), 2, "both terms");
         assert_eq!(count(matched.of(1)), 1, "store only");
 
         // A repeat keeps its bit, and an absent term takes none.
-        let (_, _, repeated) =
-            index.score_query_matched(&["cache", "cache", "missing", "store"], true);
+        let (_, _, repeated) = index.score_query_matched(&[CACHE, CACHE, "missing", "store"], true);
         assert_eq!(repeated.words, 1, "two indexed terms, two bits");
         assert_eq!(count(repeated.of(0)), 2);
         assert_eq!(count(repeated.of(1)), 1);
@@ -694,7 +699,7 @@ mod tests {
     #[test]
     fn collecting_no_masks_changes_no_score() {
         let index = LexicalIndex::build(&["cache store", "store cache", "cache"]);
-        let terms = ["cache", "store", "missing"];
+        let terms = [CACHE, "store", "missing"];
         let (quiet, quiet_ref) = index.score_query(&terms);
         let (loud, loud_ref, matched) = index.score_query_matched(&terms, true);
 
@@ -850,8 +855,8 @@ mod tests {
             // tf: N, df, avgdl and dl fixed; strictly increasing, bounded.
             if tf < dl {
                 let higher_tf = length_fixture(n, df, dl, total, tf + 1);
-                let (low, _) = base.score_query(&["cache"]);
-                let (high, _) = higher_tf.score_query(&["cache"]);
+                let (low, _) = base.score_query(&[CACHE]);
+                let (high, _) = higher_tf.score_query(&[CACHE]);
                 prop_assert!(high[0] > low[0]);
                 prop_assert!(high[0] < base.idf(1) * (K1 + 1.0));
             }
@@ -860,8 +865,8 @@ mod tests {
             // token into chunk 0 needs one spare token outside it.
             if spare >= u32::try_from(df).unwrap() {
                 let longer = length_fixture(n, df, dl + 1, total, tf);
-                let (short_scores, _) = base.score_query(&["cache"]);
-                let (long_scores, _) = longer.score_query(&["cache"]);
+                let (short_scores, _) = base.score_query(&[CACHE]);
+                let (long_scores, _) = longer.score_query(&[CACHE]);
                 prop_assert!(long_scores[0] < short_scores[0]);
             }
 
@@ -871,8 +876,8 @@ mod tests {
             if n > 1 {
                 let sparser_total = (avgdl + 1) * u32::try_from(n).unwrap();
                 let sparser = length_fixture(n, df, dl, sparser_total, tf);
-                let (dense_scores, _) = base.score_query(&["cache"]);
-                let (sparse_scores, _) = sparser.score_query(&["cache"]);
+                let (dense_scores, _) = base.score_query(&[CACHE]);
+                let (sparse_scores, _) = sparser.score_query(&[CACHE]);
                 prop_assert!(sparse_scores[0] > dense_scores[0]);
             }
 

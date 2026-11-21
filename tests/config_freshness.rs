@@ -304,7 +304,7 @@ fn case_8_3_a_manifest_without_a_config_hash_is_stale_once_and_reuses_every_toke
     assert_eq!(cured["config_changed"], json!(true), "{cured}");
     assert_eq!(
         manifest(root)["format_version"],
-        json!(7),
+        json!(8),
         "the format version does not move"
     );
 

@@ -110,6 +110,10 @@ index time:  body -> tokens -> stopwords dropped -> Snowball English stem -> ter
 query time:  query -> tokens -> stopwords dropped -> Snowball English stem -> lookup
 ```
 
+The stopword step is a named no-op: this engine has no stoplist, because the idf weighting in SPEC
+§3.1 already discounts a common word (R3-19). Its position is recorded so a stoplist added later sits
+before the length check and before the stem.
+
 The stemmer is applied at the tokenizer boundary, so every reader that tokenises a document and
 every reader that tokenises a query share one function. Nothing else in the pipeline changes: no
 score, no weight, no clamp.
@@ -161,15 +165,18 @@ that writes `okr`.
 records the collision rate: the phase reports how many distinct surface forms share each stem in this
 corpus, and names the ten largest groups by count only. No content.
 
-**Case 1.4.** `format_version` is 8, and an index at 7 rebuilds once with a warning, never an error
-(§8.3).
+**Case 1.4.** `format_version` is 8. A read of an index at 7 refuses with one line naming both
+versions and writes nothing; `janus index` rebuilds it once; the next read says nothing (§8.3). The
+instrument is `tests/cli_index.rs::case_1_4_an_index_at_version_7_is_refused_once_and_rebuilt_once`.
+A read never rebuilds itself: that is R2b's rule, and the existing test for version 2 pins it.
 
 **Case 1.5.** `api` stays 1. No field changes type or name.
 
 **Case 1.6.** A query with no stemmable term (punctuation, digits, a single stopword) behaves exactly
 as it does today.
 
-**Case 1.7.** `janus scan --json`'s term count changes; the document, chunk and dated counts do not.
+**Case 1.7.** `janus index --json`'s term count changes; the document, chunk and dated counts do not.
+The instrument is the index receipt: `scan --json` reports no term count (R3-21).
 
 ### 3.2 The strict query (P2)
 
@@ -222,7 +229,12 @@ phase measures it rather than assuming.
 | R3-14 | The harness refuses a question file inside this repository | a private question must never become committable by accident |
 | R3-15 | The harness never grades | a script can count a grade, not decide whether a document answers a question |
 | R3-16 | The harness refuses an `--out` directory inside this repository | a bundle carries the question text, so an output directory in the tree is the same leak R3-14 names |
+| R3-17 | C2's baseline is re-measured on the corpus of the day, and the bar does not move | a corpus that grows between milestones moves the number without a code change: the same instrument reads 4/10 and 9/10 at the R2b close and 5/10 and 8/10 on 2026-11-21, because documents joined and two old misses now sit at rank 4 |
 | R3-18 | `Tokens` keeps the folded term in one buffer and the stemmed terms in a second, with ranges into the second | a stem changes a term's length, so a range into the folded text would not survive; two buffers keep `iter() -> &str` borrowed from `&Tokens` with no `unsafe` and no self-referential value |
+| R3-19 | The stopword step in §2.1 is a named no-op | this engine has no stoplist (SPEC §3.1's idf weighting makes one unnecessary), and adding one would change every score — that is a different phase with its own measurement |
+| R3-20 | The stemming rule is stated in SPEC §7.2, not §3.3 | §3 of SPEC has no §3.3; §7.2 is where the lexical layer and the tokenizer live, beside D20 |
+| R3-21 | Case 1.7's instrument is `janus index --json`, not `janus scan --json` | `scan` reports no term count; the index receipt does, beside the document and chunk counts |
+| R3-22 | The phase ships as two PRs and is over the phase ceilings: logic 330 / 250, tests 500 / 400 | one tokenizer serves both sides, so the rule, the format and every golden move together; the split at the seam keeps the first PR behaviour-free (223 / 83) and the second carries the evidence (107 / 417). The counter charges a deletion to logic and counts a golden move on both sides, which is 96 of the 500 |
 
 ## 5. Phases
 
@@ -318,7 +330,8 @@ Four instruments, the same four as R2b, plus one that is recorded and never gate
 
 1. **The 22-question blind judge.** 22 questions, three documents each, two independent readers,
    grade A at rank 1, B at rank 2 or 3, C otherwise. Baseline **16 of 22** in the top three.
-2. **The repository packet** `tests/eval/repo-ten.jsonl`: top-1 ≥ 4/10 and top-3 ≥ 9/10. It gates.
+2. **The repository packet** `tests/eval/repo-ten.jsonl`: top-1 ≥ 4/10 and top-3 ≥ 9/10. It gates. The
+   baseline is dated 2026-11-21 at 5/10 and 8/10 on the corpus as it stands (R3-17).
 3. **The private packet**: ten questions, recorded beside C2 and never a gate.
 4. **Five canaries**: every one must stay in the top three. This vetoes.
 5. **The five recorded questions** of 2026-11-19: numbers recorded, never used to select.
@@ -338,10 +351,10 @@ then the smaller change. On a dead tie, `off` wins, because it is today's behavi
 
 | # | condition | the number the close fills |
 |---|---|---|
-| 1 | The stemmer ships, `format_version` is 8, and an index at 7 rebuilds once | 8 |
+| 1 | The stemmer ships, `format_version` is 8, and an index at 7 is refused by a read and rebuilt once by `janus index` | 8 |
 | 2 | The strict query ships, and its default follows §2.3's rule | `document` or `off`, with the packet numbers that decided it |
 | 3 | The blind judge's top-3 reaches 18 of 22, from 16, confirmed by two readers | x/22 and y/22 |
-| 4 | The repository packet holds 4/10 and 9/10 | x/10 and y/10 |
+| 4 | The repository packet holds 4/10 and 9/10, against a baseline dated 2026-11-21 at 5/10 and 8/10 (R3-17) | x/10 and y/10 |
 | 5 | The private packet is no worse than 3/10 and 6/10 | x/10 and y/10 |
 | 6 | All five canaries stay at rank 1 | n at rank 1 |
 | 7 | No more than one passing question leaves the top three | n lost |
@@ -400,3 +413,57 @@ worked example. Eight tests pin the fixture bundles, the count arithmetic and ea
 
 **Not done here.** Any ranking change and any grade. The harness never decides whether a document
 answers a question (R3-15). The stemmer is R3-1, the strict query is R3-2, and the record is R3-3.
+
+### R3-1 — the stemmer
+
+**Built.** Every term is folded, length-checked and stemmed with Snowball English (`rust-stemmers`
+1.2.0, MIT, pure Rust) at the tokenizer boundary, so the document path and the query path cannot
+disagree (R3-1). `Tokens` keeps the folded term in one buffer and the kept terms in a second, with
+ranges into the second, so `iter() -> &str` still borrows from `&Tokens` and `tokenize_into` keeps
+both allocations across calls (R3-18). A term the stemmer shortens costs one allocation inside the
+crate; a term it returns unchanged is borrowed, and no allocation happens anywhere else per term.
+`Stemmer` gains `Snowball`: `Stemmer::code` is the reuse-key byte (0 none, 1 snowball) and
+`Stemmer::name` is the manifest name, each defined once. `format_version` is 8 and an index at 7 is
+refused by a read with one line and rebuilt once by `janus index`; the manifest still reads
+`v1/none` without an error. `SPEC.md` records the rule in §7.2 and the format consequence in §8.3
+(R3-20).
+
+**Size.** Two PRs. The tokenizer rule alone: logic 223 / 250, tests 83 / 400. Selecting it, the
+format bump, the cases and the goldens: logic 107 / 250, tests 417 / 400. Phase total **logic 330 /
+250, tests 500 / 400**. The test overage is a 48-line golden move, counted on both sides; the logic
+overage includes every deleted line in a test module, because the counter charges a deletion to
+logic. See R3-22.
+
+**Measured.** All three packets with `scripts/judge.sh`, both columns on the same corpus copy, old
+binary and new. Grades are the mechanical one: the gold path at rank 1, 2–3, or neither.
+
+| instrument | before | after |
+|---|---|---|
+| repository packet `tests/eval/repo-ten.jsonl` | top-1 5/10, top-3 8/10 | top-1 2/10, top-3 8/10 |
+| private packet, 10 questions | top-1 3/10, top-3 6/10 | top-1 3/10, top-3 5/10 |
+| five canaries | 5/5 at rank 1 | 5/5 at rank 1 |
+
+Corpora: the repository copy 24 documents, 1170 chunks, 0 dated, terms 6769 → 4624. The private copy
+2612 documents, 34622 chunks, terms 69519 → 56343. Both ran lexical only; the build has no embeddings
+feature, so `alpha` is 0.0 and nothing here is a vector effect.
+
+Cold index: repository 0.10 s → 0.23 s; private 3.71 s → 4.44 s. p50: repository 6 ms → 5 ms (50
+runs); private 159 ms → 161.5 ms (30 runs), a ratio of 1.016, under the 300 ms and 1.20× bars.
+
+**The bar is missed, and by this much.** C2 wants top-1 ≥ 4/10 and top-3 ≥ 9/10 and holds neither
+column. The cause is in the same table: the term table shrinks by 32% on the repository corpus, so a
+merged term's document frequency rises and its idf falls, and every BM25 score is reweighted through
+`s_ref`. Three questions whose gold sat at rank 1 lost it — two moved to rank 2 and one left the top
+three — and one question entered the top three, so top-3 stands still. Neither the winners nor the
+losers are uniformly longer documents: one winner is a quarter the size of the document it passed.
+On the private packet one question left the top three and none entered. The canaries, which veto,
+hold at 5/5.
+
+**Collision report (case 1.3).** Counts only; no stem and no word leaves this file.
+2650 documents, 4,943,244 terms, 56,719 distinct stems. 6,212 stems (10.9%) carry more than one
+surface form. The ten largest groups, by distinct surface forms: 16, 14, 14, 14, 14, 14, 13, 13, 12,
+12. Ambiguity is reported, not removed (R3-11).
+
+**Not done here.** The strict query and its two config keys (R3-2), any score, weight, authority,
+decay, chunker or status change, `--explain`, and the 22-question blind judge (R3-3). The default
+that follows from these numbers is R3-2's to decide against §2.3, not this phase's.
