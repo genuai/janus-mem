@@ -242,6 +242,8 @@ phase measures it rather than assuming.
 | R3-23 | The strict marker is `explain.strict`, with the value `kept` or `fill` | one field names both outcomes; it is absent when the mode is `off`, so that payload stays byte-identical |
 | R3-24 | The corpus file's `[search]` holds `require_terms` and `min_results`; a workspace file's `[search]` holds `archived_weight` and `allow_cross_corpus_links` | a corpus and a workspace are different files and never share a table, so the reused name cannot collide |
 | R3-25 | R3-2 ships as two PRs, split at the declared seam: the keys first, the filter and fill second | the combined work is logic 298 / 200 and tests 338 / 300, over the phase ceiling; each PR is under it at logic 121 / 66 and 174 / 272, so the reviewer reads one reviewable unit at a time |
+| R3-26 | The close records the blind judge per build, not per setting name, with two readers per build and the baseline re-measured on the corpus of the day | a one-question gap is the recorded noise, so a single reader's number cannot separate two settings; the baseline is dated because this milestone's own phase logs are corpus documents and they move the packet |
+| R3-27 | `SPEC.md` §11 gains one paragraph naming the retrieval milestones and where they are recorded, not an `R3` entry between `R2b` and `M8` | §11 lists M0 to M8 and has never listed `R1`, `R2` or `R2b`; the plan's correction 5 named a placement that does not exist |
 
 ## 5. Phases
 
@@ -360,14 +362,19 @@ then the smaller change. On a dead tie, `off` wins, because it is today's behavi
 |---|---|---|
 | 1 | The stemmer ships, `format_version` is 8, and an index at 7 is refused by a read and rebuilt once by `janus index` | 8 |
 | 2 | The strict query ships, and its default follows §2.3's rule | `document` or `off`, with the packet numbers that decided it |
-| 3 | The blind judge's top-3 reaches 18 of 22, from 16, confirmed by two readers | x/22 and y/22 |
-| 4 | The repository packet holds 4/10 and 9/10, against a baseline dated 2026-11-21 at 5/10 and 8/10 (R3-17) | x/10 and y/10 |
-| 5 | The private packet is no worse than 3/10 and 6/10 | x/10 and y/10 |
-| 6 | All five canaries stay at rank 1 | n at rank 1 |
-| 7 | No more than one passing question leaves the top three | n lost |
-| 8 | p50 stays under 300 ms, and under 1.20× baseline | ms, and the ratio |
-| 9 | The stem-collision report exists, with the ten largest groups by count only | groups and the largest count |
+| 3 | The blind judge's top-3 reaches 18 of 22, from 16, confirmed by two readers | **16/22 and 17/22** — missed by one and by two |
+| 4 | The repository packet holds 4/10 and 9/10, against a baseline dated 2026-11-21 at 5/10 and 8/10 (R3-17) | **2/10 and 7/10** with the shipped `off`; 2/10 and 8/10 with `document` — missed |
+| 5 | The private packet is no worse than 3/10 and 6/10 | **3/10 and 5/10** — one below the record, recorded |
+| 6 | All five canaries stay at rank 1 | **5 at rank 1** with `off`; 4 with `document` |
+| 7 | No more than one passing question leaves the top three | **1 lost** with `off`; 2 and 3 with `document` |
+| 8 | p50 stays under 300 ms, and under 1.20× baseline | **147.3 ms**, 0.98× baseline; `document` 147.7 ms, 0.985× |
+| 9 | The stem-collision report exists, with the ten largest groups by count only | 56,719 stems, 6,212 shared (10.9%); ten groups 16, 14, 14, 14, 14, 14, 13, 13, 12, 12 |
 | 10 | `api` 1, no code added, `cargo doc --no-deps` 0 warnings | 1 / 0 / 0 |
+
+**The verdict, in one line.** The stemmer and the strict query both ship, the shipped default stays
+`off`, and the milestone misses its two judge bars: C1 by one to two questions, C2 by two at rank 1
+and two in the top three. `off` is admissible under C3 and C4 and `document` is not, so `off` ships.
+The cause of the shortfall is recorded in §12 and named as the next lever.
 
 Rows 3, 4 and 7 are the ones this milestone's own lever can move. Row 9 is a report, not a target.
 
@@ -474,6 +481,59 @@ surface form. The ten largest groups, by distinct surface forms: 16, 14, 14, 14,
 **Not done here.** The strict query and its two config keys (R3-2), any score, weight, authority,
 decay, chunker or status change, `--explain`, and the 22-question blind judge (R3-3). The default
 that follows from these numbers is R3-2's to decide against §2.3, not this phase's.
+
+### R3-3 — the blind judge, and the record
+
+**Measured.** Three builds on one copy of the private corpus, **2,614 documents** and 34,631 chunks:
+the commit before R3, `off`, and `document`. Each build wrote 22 bundles with `scripts/judge.sh dump`,
+`--intent current`, top three.
+The 66 bundles were relabelled anonymously, mixed, and graded by four independent readers, two per
+wave, who saw only the question and the three documents. No reader saw a setting name, a build name,
+or another reader's grades. Grade A is rank 1, B is rank 2 or 3, C is neither.
+
+| build | reader | top-1 | top-3 |
+|---|---|---|---|
+| before R3 | c | 10/22 | 15/22 |
+| before R3 | d | 11/22 | 16/22 |
+| `off` | a | 12/22 | **16/22** |
+| `off` | b | 12/22 | **16/22** |
+| `document` | a | 14/22 | **17/22** |
+| `document` | b | 13/22 | **16/22** |
+
+The two baseline readers disagree on one question's grade and one question's top-3 membership, which
+is the judge noise this project already records: a one-question gap is never a win.
+
+**C1 is missed.** The bar is 18 of 22. The best setting reads 17 under one reader and 16 under the
+other. Against the baseline of the same two readers, the gain is one to two questions.
+
+**C3 decides the setting, and C4 holds for `off` only.** `off` keeps all five canaries at rank 1 and
+loses exactly one question per reader: C3 and C4 pass. `document` loses canary `C1` under both
+readers and swaps two and three questions out of the top three: C3 and C4 fail. `off` is the only
+admissible setting, which is also what §2.3 chose, so the two rules agree on the shipped value.
+
+**C2, at the close commit.** The repository packet reads 2/10 at rank 1 and 7/10 in the top three
+under `off`, and 2/10 and 8/10 under `document`, against 4/10 and 9/10. The number is dated
+2026-11-21 against a 24-document corpus. It moves for a reason worth writing down: **this milestone's
+own phase logs are corpus documents.** Every phase adds a section to this file, and this file competes
+for the packet's questions. A packet number is only comparable at a stated document count.
+
+**p50.** One corpus, warm, 30 runs, release build: before R3 150.0 ms, `off` 147.3 ms (0.98×),
+`document` 147.7 ms (0.985×). Both settings sit under 300 ms and under 1.20×.
+
+**Why the lever underdelivered.** The strict query requires **every** query term, and this engine has
+no stoplist (R3-19). A question that says `when` requires `when`. Canary `C1` asks for the hard bans
+on drafting writing; its gold document holds every content word and no `when`, so the filter drops
+the document that ranks first without it. The same question with the function words removed returns
+the gold document at rank 1 on the same corpus and the same build. The offline trial that scored 19
+and 20 of 22 is not recorded in this repository, so this record does not claim which rule it used;
+what it does claim is the local cause, measured on the shipped build. That cause is a matching rule,
+not a score, a weight or a corpus.
+
+**The next lever, one line.** Exclude function words from the strict set — a list, not a knob, and
+measured on its own — and re-run this table before anything else changes.
+
+**Not done here.** No code. This phase is the record: the numbers, the instruments, the cause, and the
+open rows with an owner.
 
 ### R3-2 — the strict query
 
