@@ -104,7 +104,7 @@ Four version numbers exist and must never be conflated (SPEC §6.8, §9.5):
 
 | Number | Where | Changed by | Bumping it means |
 |---|---|---|---|
-| crate / binary version | `Cargo.toml` | us, at release | semver for the `janus` command |
+| crate / binary version | `Cargo.toml`; reported with `format_version` as build metadata | us, at release; the reported string moves when `FORMAT_VERSION` moves | semver for the `janus` command |
 | `format_version` | `.janus/manifest.json` | us, on layout change | every existing index is rebuilt |
 | API version | every `--json` and MCP response (`"api": 1`) | us, on a breaking DTO change | a consumer must be updated |
 | `schema_version`, `doc_version` | the user's frontmatter | the user, or an explicit write | nothing, unless the user asked |
