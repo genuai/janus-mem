@@ -165,8 +165,10 @@ that writes `okr`.
 records the collision rate: the phase reports how many distinct surface forms share each stem in this
 corpus, and names the ten largest groups by count only. No content.
 
-**Case 1.4.** `format_version` is 8, and an index at 7 rebuilds once with a warning, never an error
-(§8.3).
+**Case 1.4.** `format_version` is 8. A read of an index at 7 refuses with one line naming both
+versions and writes nothing; `janus index` rebuilds it once; the next read says nothing (§8.3). The
+instrument is `tests/cli_index.rs::case_1_4_an_index_at_version_7_is_refused_once_and_rebuilt_once`.
+A read never rebuilds itself: that is R2b's rule, and the existing test for version 2 pins it.
 
 **Case 1.5.** `api` stays 1. No field changes type or name.
 
@@ -227,12 +229,12 @@ phase measures it rather than assuming.
 | R3-14 | The harness refuses a question file inside this repository | a private question must never become committable by accident |
 | R3-15 | The harness never grades | a script can count a grade, not decide whether a document answers a question |
 | R3-16 | The harness refuses an `--out` directory inside this repository | a bundle carries the question text, so an output directory in the tree is the same leak R3-14 names |
-| R3-18 | `Tokens` keeps the folded term in one buffer and the stemmed terms in a second, with ranges into the second | a stem changes a term's length, so a range into the folded text would not survive; two buffers keep `iter() -> &str` borrowed from `&Tokens` with no `unsafe` and no self-referential value |
 | R3-17 | C2's baseline is re-measured on the corpus of the day, and the bar does not move | a corpus that grows between milestones moves the number without a code change: the same instrument reads 4/10 and 9/10 at the R2b close and 5/10 and 8/10 on 2026-11-21, because documents joined and two old misses now sit at rank 4 |
+| R3-18 | `Tokens` keeps the folded term in one buffer and the stemmed terms in a second, with ranges into the second | a stem changes a term's length, so a range into the folded text would not survive; two buffers keep `iter() -> &str` borrowed from `&Tokens` with no `unsafe` and no self-referential value |
 | R3-19 | The stopword step in §2.1 is a named no-op | this engine has no stoplist (SPEC §3.1's idf weighting makes one unnecessary), and adding one would change every score — that is a different phase with its own measurement |
 | R3-20 | The stemming rule is stated in SPEC §7.2, not §3.3 | §3 of SPEC has no §3.3; §7.2 is where the lexical layer and the tokenizer live, beside D20 |
 | R3-21 | Case 1.7's instrument is `janus index --json`, not `janus scan --json` | `scan` reports no term count; the index receipt does, beside the document and chunk counts |
-| R3-22 | The phase ships as two PRs and is over the phase ceilings: logic 322 / 250, tests 495 / 400 | one tokenizer serves both sides, so the rule, the format and every golden move together; the split at the seam keeps the first PR behaviour-free (223 / 83) and the second carries the evidence (99 / 412). The counter charges a deletion to logic and counts a golden move on both sides, which is 96 of the 495 |
+| R3-22 | The phase ships as two PRs and is over the phase ceilings: logic 330 / 250, tests 500 / 400 | one tokenizer serves both sides, so the rule, the format and every golden move together; the split at the seam keeps the first PR behaviour-free (223 / 83) and the second carries the evidence (107 / 417). The counter charges a deletion to logic and counts a golden move on both sides, which is 96 of the 500 |
 
 ## 5. Phases
 
@@ -349,7 +351,7 @@ then the smaller change. On a dead tie, `off` wins, because it is today's behavi
 
 | # | condition | the number the close fills |
 |---|---|---|
-| 1 | The stemmer ships, `format_version` is 8, and an index at 7 rebuilds once | 8 |
+| 1 | The stemmer ships, `format_version` is 8, and an index at 7 is refused by a read and rebuilt once by `janus index` | 8 |
 | 2 | The strict query ships, and its default follows §2.3's rule | `document` or `off`, with the packet numbers that decided it |
 | 3 | The blind judge's top-3 reaches 18 of 22, from 16, confirmed by two readers | x/22 and y/22 |
 | 4 | The repository packet holds 4/10 and 9/10, against a baseline dated 2026-11-21 at 5/10 and 8/10 (R3-17) | x/10 and y/10 |
@@ -427,8 +429,8 @@ refused by a read with one line and rebuilt once by `janus index`; the manifest 
 (R3-20).
 
 **Size.** Two PRs. The tokenizer rule alone: logic 223 / 250, tests 83 / 400. Selecting it, the
-format bump, the cases and the goldens: logic 99 / 250, tests 412 / 400. Phase total **logic 322 /
-250, tests 495 / 400**. The test overage is a 48-line golden move, counted on both sides; the logic
+format bump, the cases and the goldens: logic 107 / 250, tests 417 / 400. Phase total **logic 330 /
+250, tests 500 / 400**. The test overage is a 48-line golden move, counted on both sides; the logic
 overage includes every deleted line in a test module, because the counter charges a deletion to
 logic. See R3-22.
 

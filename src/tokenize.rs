@@ -94,12 +94,14 @@ pub const MAX_TERM_BYTES: usize = 64;
 /// The tokenization algorithm name, part of every fingerprint.
 const ALGORITHM: &str = "v1";
 
-/// Upper bound on the folded term and on the term buffer, because ranges are
-/// stored as `u32`.
+/// Upper bound on the term being folded, so one pathological run cannot grow
+/// that buffer without limit.
 ///
 /// A folded term would have to exceed 4 GiB to reach this; documents are chunks
 /// of a few thousand characters. When the bound is reached, folding stops
-/// rather than panicking or emitting a range that does not fit.
+/// rather than panicking. The term buffer is bounded separately: `commit`
+/// refuses an offset that does not fit a `u32`, which is the bound its ranges
+/// need.
 const MAX_FOLDED_BYTES: usize = u32::MAX as usize;
 
 /// The folded text and the ranges of its terms (S-1, §3.7).
