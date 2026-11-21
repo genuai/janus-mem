@@ -1390,6 +1390,8 @@ Rules:
 
 Each milestone is a **vertical slice**: it ends with something runnable, tested, and explainable. Sizes are estimates, not commitments.
 
+The retrieval milestones are a second series and they keep their records beside their plans: `R1`, `R2` and `R2b` are `docs/r1-breakdown.md`, `docs/r2-breakdown.md` and `docs/r2b-breakdown.md`. `R3` is `docs/r3-breakdown.md`. It stems every stored term with Snowball English at `format_version` 8 and adds a document-wide strict query, `[search] require_terms`, which ships `off`. Its close records the blind judge at 16 and 17 of 22 against a bar of 18, so the retrieval rule it tested is not yet what the engine should default to. `M8` follows this series.
+
 ### M0 — Skeleton (½–1 day)
 `cargo init`, edition 2024, `rust-toolchain.toml`, CI (fmt + clippy + test), `JanusError` + exit codes, `--version`, `--vault`, tracing to stderr, `janus init`.
 **Done when:** `cargo clippy -- -D warnings` passes in CI and `janus init` creates a valid config.
