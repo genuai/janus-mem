@@ -45,6 +45,8 @@
 //!   writer, and the splice that produces a document's new bytes (M7).
 //! * [`scan`] — the `janus scan` command (discovery report so far).
 //! * [`tokenize`] — the one tokenizer shared by indexing and queries (M3).
+//! * [`version`] — the version one build reports: the crate version with the
+//!   index format as build metadata.
 //! * [`error`] — the single error type and its exit-code mapping.
 //! * [`cli`] — the argument surface (no behaviour).
 //!
@@ -83,5 +85,6 @@ pub mod status;
 pub mod suggest;
 pub mod tokenize;
 pub mod vault;
+pub mod version;
 pub mod workspace;
 pub mod write;

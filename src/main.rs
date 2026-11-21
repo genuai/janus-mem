@@ -1165,7 +1165,30 @@ fn print_failure(err: &JanusError) {
     emit_json(&Failure::from_error(err));
 }
 
+/// `--version` or `-V` as the first argument.
+///
+/// The version is a runtime value (the crate version plus the index format),
+/// so it is answered here, at the edge, rather than through clap.
+fn version_requested() -> bool {
+    std::env::args_os()
+        .nth(1)
+        .map(|arg| {
+            arg.to_str()
+                .is_some_and(|text| text == "--version" || text == "-V")
+        })
+        .unwrap_or(false)
+}
+
 fn main() -> ExitCode {
+    // `--version` is answered at the edge, before parsing: the reported
+    // version is the crate version plus the index format as build metadata
+    // (docs/notes/version-identity-2026-11-21.md), so two builds that
+    // disagree on the format never print the same version.
+    if version_requested() {
+        println!("janus {}", janus_mem::version::reported_version());
+        return ExitCode::SUCCESS;
+    }
+
     init_tracing();
 
     let cli = Cli::parse();

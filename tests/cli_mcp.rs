@@ -119,7 +119,7 @@ fn case_6_1_initialize_answers_the_current_version() {
     assert_eq!(result["capabilities"], json!({ "tools": {} }), "{result}");
     assert_eq!(
         result["serverInfo"],
-        json!({ "name": "janus-mem", "version": env!("CARGO_PKG_VERSION") }),
+        json!({ "name": "janus-mem", "version": janus_mem::version::reported_version() }),
         "{result}"
     );
 }

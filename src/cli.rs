@@ -20,10 +20,12 @@ use clap::{Parser, Subcommand};
 #[derive(Debug, Parser)]
 #[command(
     name = "janus",
-    version,
     about = "Manage a janus knowledge vault",
     long_about = None,
 )]
+// The version is not declared here: it is answered in `main` before parsing,
+// from the crate version and the index format (`crate::version`), because a
+// format bump must move it and clap derives a compile-time version.
 pub struct Cli {
     /// Corpus root. Falls back to `JANUS_VAULT`, then the current directory.
     #[arg(long, global = true, env = "JANUS_VAULT", value_name = "PATH")]
