@@ -339,3 +339,65 @@ The engine tracks document-level provenance (status, validity windows, supersess
 ### Where it would land
 
 A `decision` document type (or a `decisions/` corpus) with a revision chain in the frontmatter, plus a `get_decision_history` retrieval path. Design cost only for now.
+
+---
+
+## I-7 — A local embedding channel, parked behind a measured trigger
+
+**Status:** parked (2026-11-19). Review when the wording count below fires. Not before.
+
+### Idea
+
+Add a second retrieval channel beside the lexical one: embed each chunk with a small local model and
+blend the two orders, so a question reaches a document that says the same thing in different words.
+One model, shipped with the binary or fetched once, never a network call at query time. The blended
+order would be a rank fusion, not a score rewrite, so the lexical path stays intact and testable
+from a golden.
+
+### Why parked
+
+Not because of cost. Because no measured failure needs it.
+
+- The seven trials of 2026-11-19 fixed the questions that failed by changing word forms, not by
+  changing meaning: a stemmer plus a strict query took the blind judge from 16 of 22 to 19 and 20.
+- The one question that looked semantic was fixed without an embedding: the answering note and the
+  question share no word, but a journal entry that names the practice does, and the strict query now
+  returns it first.
+- The two questions still failing after that (`P3`, `P10`) ask for facts no single document states.
+  An embedding cannot return what the corpus does not hold.
+
+A comparator with local embeddings, measured on the same 22 questions and the same blind reader the
+same day, scored 7 of 22. That is evidence against the channel as a replacement, and no evidence
+either way for it as a second channel.
+
+### The trigger, written before the measurement
+
+Evaluate this idea for implementation only when **both** hold:
+
+1. **The wording count fires.** On a packet run, at least 3 questions in 10 (or 3 in 22 on the
+   larger set) where **all** of these are true: the answering document exists in the vault; it sits
+   outside the top 20; and it shares no stem with the question after Snowball English stemming. A
+   question that fails on morphology does not count, because stemming already answers it.
+2. **A trial wins.** A blind-judged trial of the blended channel beats the lexical engine by at least
+   2 questions on the same 22, keeps all five canaries in the top three, and holds p50 under 300 ms
+   with the model loaded.
+
+If the count fires and the trial loses, the idea is rejected and deleted from this list, not parked
+again. If the count never fires, the list entry is deleted when the next milestone plan is written.
+
+### Open questions
+
+1. **Which model, and how big?** A 384-dimension sentence model is about 60 to 100 MB and adds a
+   build feature. A smaller model is cheaper and worse; the trade needs one measurement, not a
+   guess.
+2. **Fused or gated?** Rank fusion has no weight to tune, which suits the evidence. A weighted blend
+   needs a number, and this repository has measured enough weights.
+3. **Stored vectors or computed at query time?** Stored vectors grow the index and force another
+   `format_version` bump. Query-time embedding costs latency on every query.
+4. **What does `--no-embeddings` mean after it ships?** It exists today for the parked feature. If a
+   channel ships, the flag becomes the deterministic test path and must stay byte-stable.
+
+### Where it would land
+
+A new phase in a milestone that follows R3, a `[embedding]` config section that already exists in
+`janus.toml`, a `format_version` bump if vectors are stored, and a SPEC section beside §3.3 and §7.2.
