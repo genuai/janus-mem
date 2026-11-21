@@ -1,0 +1,3 @@
+{"qid": "F1", "question": "cache invalidation notes", "intent": "current"}
+{"qid": "F2", "question": "postgres migration notes", "intent": "current"}
+{"qid": "F3", "question": "retention policy notes", "intent": "current"}

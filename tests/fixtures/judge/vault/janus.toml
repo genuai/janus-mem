@@ -1,0 +1,10 @@
+# The judge fixture: four notes, one clear answer per question.
+#
+# Embeddings are off, so an index needs no model file and the ranking is purely
+# lexical. Every date is fixed, so no assertion depends on the day it runs.
+
+index_dir = ".janus"
+corpus_id = "judge-fixture"
+
+[embedding]
+enabled = false
