@@ -445,16 +445,13 @@ pub(crate) fn rank(
             hits.push(hit);
         }
     }
-    if let Some(strict_docs) = strict_docs.as_ref() {
+    if strict_docs.is_some() {
         // The fill reaches the smaller of the configured minimum and `--limit`,
         // and it appends, so a survivor never moves down a rank.
         let target = config.search.min_results.min(options.limit);
         for hit in fill {
             if hits.len() >= target {
                 break;
-            }
-            if strict_docs.holds(hit.doc_index) {
-                continue;
             }
             hits.push(hit);
         }
