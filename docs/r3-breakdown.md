@@ -84,6 +84,9 @@ Two design rules, both of which are easy to get wrong:
    turns grade files into counts. Deciding whether three documents answer a question is a judgment,
    and it stays with a reader, because that is the part no script can do.
 
+The bundle directory follows the same rule (R3-16): a bundle carries the question text, so an `--out`
+inside this repository's tree is refused too.
+
 ## 1. Dependencies
 
 **One dependency: a Snowball English stemmer.** The choice is `rust-stemmers` (MIT, pure Rust, no C,
@@ -218,6 +221,7 @@ phase measures it rather than assuming.
 | R3-13 | The measurement ships as a command, in its own PR before the first code change | four hand-built formats produced numbers that cannot be compared, and a result in a thread cannot be re-run |
 | R3-14 | The harness refuses a question file inside this repository | a private question must never become committable by accident |
 | R3-15 | The harness never grades | a script can count a grade, not decide whether a document answers a question |
+| R3-16 | The harness refuses an `--out` directory inside this repository | a bundle carries the question text, so an output directory in the tree is the same leak R3-14 names |
 
 ## 5. Phases
 
@@ -230,12 +234,14 @@ phase measures it rather than assuming.
 **Build.** Two verbs. `dump` runs the queries against a corpus and writes one bundle per question, in
 the shared format: `qid`, the question, and three ranked vault-relative paths, with no system name
 and no score. `count` reads one or more grade files and prints top-1, top-3 and the per-set numbers,
-with the denominators. The guard refuses a question file inside this repository's tree.
+with the denominators. The guard refuses a question file, or an output directory, inside this
+repository's tree.
 
 **Tests.** A fixture corpus with three questions and known answers: `dump` writes three bundles of
 three paths; `count` prints the expected counts for a hand-written grade file; the guard refuses a
-question file under `docs/` and accepts one in a temporary directory; a missing or empty question
-file is an error, not an empty result.
+question file under `docs/`, a symlink into the tree, and an `--out` inside the tree, and accepts a
+question file in a temporary directory; a missing or empty question file is an error, not an empty
+result.
 
 **Accept.** One command reproduces tonight's baseline on a fixture, the counts match a hand-written
 grade file, and the guard's refusal is covered by a test. No ranking change.
@@ -374,4 +380,17 @@ repository; the seams exist for that.
 
 ## 12. Implementation logs
 
-_Empty. Filled by each phase as it merges._
+### R3-0 — the eval harness
+
+**Built.** `scripts/judge.sh dump` writes one shared bundle per question: `qid`, the question, and
+three ranked vault-relative paths, with no system name, no score and no absolute path. `count` reads
+one or more grade files and prints top-1 and top-3 with denominators, plus one combined line for
+multiple sets; `--json` prints the same numbers. The guard resolves the question file and `--out`
+through symlinks and refuses either inside this repository, and a `qid` must match
+`[A-Za-z0-9._-]+`. `docs/eval-judge.md` documents both verbs, the three formats, the guard and one
+worked example. Eight tests pin the fixture bundles, the count arithmetic and each refusal.
+
+**Size.** logic 249 / 250, tests 300 / 300.
+
+**Not done here.** Any ranking change and any grade. The harness never decides whether a document
+answers a question (R3-15). The stemmer is R3-1, the strict query is R3-2, and the record is R3-3.
