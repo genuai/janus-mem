@@ -5,15 +5,38 @@
 //! definition: [`Tokenizer::tokenize`] is the only way the rest of the engine
 //! turns text into terms.
 //!
+//! # The order (R3-1, R3 §2.1)
+//!
+//! Every term passes these four steps in this order, at index time and at query
+//! time, because both sides call this one type:
+//!
+//! 1. **Fold.** The term becomes lowercase, and **every** character an
+//!    expansion produces is kept.
+//! 2. **Drop stopwords.** This engine has no stoplist — the idf weighting in
+//!    SPEC §3.1 already discounts a common word — so this step keeps every
+//!    term. It is named here because the position matters: a stoplist added
+//!    later sits before the length check and before the stem.
+//! 3. **Drop a long term.** A folded term longer than [`MAX_TERM_BYTES`] (64)
+//!    bytes is dropped and counted in [`Tokens::dropped`].
+//! 4. **Stem.** The selected [`Stemmer`] rule: [`Stemmer::Snowball`] is Snowball
+//!    English and [`Stemmer::None`] keeps the folded word. A stem longer than
+//!    [`MAX_TERM_BYTES`] is dropped by the same rule and counted the same way.
+//!
+//! A term the stemmer returns unchanged is still the folded word.
+//!
 //! # Ownership
 //!
-//! [`Tokens`] **owns** the folded bytes (`folded: String`) and lends terms as
-//! slices of it. [`Tokens::iter`] is therefore tied to `&Tokens`, never to the
-//! input string or to the [`Tokenizer`]. No lifetime parameter, no `unsafe`, no
-//! self-referential struct: the buffer and the ranges live in the same value.
+//! [`Tokens`] **owns** two buffers and lends terms as slices of the second one.
+//! `folded` holds the single term being folded; `stems` holds every kept term,
+//! concatenated, and `ranges` slices `stems`. A stem changes a term's length, so
+//! a range into the folded text would not survive, and this keeps the contract
+//! [`Tokens::iter`] `-> &str` borrowed from `&Tokens` with no lifetime parameter,
+//! no `unsafe` and no self-referential struct.
 //!
 //! [`Tokens`] is reusable through [`Tokenizer::tokenize_into`], so an index
-//! build keeps one buffer for every chunk instead of allocating per chunk.
+//! build keeps its buffers for every chunk instead of allocating per chunk. The
+//! stemmer allocates only for a term it shortens; a term it returns unchanged is
+//! borrowed, so the steady state costs no allocation.
 //!
 //! # Rules (S-1)
 //!
@@ -23,8 +46,8 @@
 //! * Unicode alphanumerics and `_` are term characters; every other character
 //!   separates terms. Digits are term characters, so `blake3` stays one term
 //!   and `m1-scan-parse` becomes `m1`, `scan`, `parse`.
-//! * A term longer than [`MAX_TERM_BYTES`] (64) bytes is dropped and counted in
-//!   [`Tokens::dropped`]. Terms are measured after folding, in UTF-8 bytes.
+//! * Digits, punctuation and a lone stopword are not stemmed into something
+//!   else: a term holds a letter only if it held one before (case 1.6).
 //!
 //! # Known limitation (phase 1)
 //!
@@ -37,11 +60,10 @@
 //! # Passing the fingerprint on (S-2a)
 //!
 //! [`Tokenizer::fingerprint`] is `Copy + Eq` and names both the tokenization
-//! algorithm (`"v1"`) and the stemmer ([`Stemmer::None`]). Phase 4 stores it in
-//! the manifest and hashes it into the document reuse key, so enabling Porter
-//! later is a deliberate fingerprint change that forces a rebuild rather than a
-//! silent mismatch between old postings and new query terms. Stemming is off in
-//! M3 (S-2); this enum deliberately has exactly one variant.
+//! algorithm (`"v1"`) and the stemmer ([`Stemmer`]). The manifest stores it and
+//! the document reuse key hashes it, so a stemmer change is a deliberate
+//! fingerprint change that forces a rebuild rather than a silent mismatch
+//! between old postings and new query terms.
 //!
 //! # Example
 //!
@@ -56,7 +78,10 @@
 //! assert_eq!(terms, ["janus_write", "m1", "scan", "parse"]);
 //! ```
 
+use std::borrow::Cow;
 use std::ops::Range;
+
+use rust_stemmers::{Algorithm, Stemmer as SnowballStemmer};
 
 /// Longest term kept, in folded UTF-8 bytes.
 ///
@@ -67,12 +92,12 @@ pub const MAX_TERM_BYTES: usize = 64;
 /// The tokenization algorithm name, part of every fingerprint.
 const ALGORITHM: &str = "v1";
 
-/// Upper bound on the folded buffer, because ranges are stored as `u32`.
+/// Upper bound on the folded term and on the term buffer, because ranges are
+/// stored as `u32`.
 ///
-/// A folded input would have to exceed 4 GiB to reach this; documents are
-/// chunks of a few thousand characters. When the bound is reached, folding
-/// stops at the last complete term rather than panicking or emitting a range
-/// that does not fit.
+/// A folded term would have to exceed 4 GiB to reach this; documents are chunks
+/// of a few thousand characters. When the bound is reached, folding stops
+/// rather than panicking or emitting a range that does not fit.
 const MAX_FOLDED_BYTES: usize = u32::MAX as usize;
 
 /// The folded text and the ranges of its terms (S-1, §3.7).
@@ -82,9 +107,11 @@ const MAX_FOLDED_BYTES: usize = u32::MAX as usize;
 /// [`Tokenizer::tokenize`], or reuse one with [`Tokenizer::tokenize_into`].
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Tokens {
-    /// Lowercased text, owned for as long as the terms are borrowed.
+    /// The term being folded, lowercased, cleared at each new term.
     folded: String,
-    /// Half-open term ranges into `folded`, in text order and non-overlapping.
+    /// Every kept term, stemmed and concatenated; `ranges` slices this.
+    stems: String,
+    /// Half-open term ranges into `stems`, in text order and non-overlapping.
     ranges: Vec<Range<u32>>,
     /// Terms over [`MAX_TERM_BYTES`], counted for diagnostics.
     dropped: u32,
@@ -97,11 +124,11 @@ impl Tokens {
     /// terms. Copy a term into the caller's storage if it must be kept.
     ///
     /// The `unwrap_or_default` fallback is unreachable: `commit` only stores
-    /// char-boundary offsets into `folded`, so it keeps the function total rather
+    /// char-boundary offsets into `stems`, so it keeps the function total rather
     /// than handling a real invalid range.
     pub fn iter(&self) -> impl Iterator<Item = &str> + '_ {
         self.ranges.iter().map(|range| {
-            self.folded
+            self.stems
                 .get(range.start as usize..range.end as usize)
                 .unwrap_or_default()
         })
@@ -129,37 +156,93 @@ impl Tokens {
     /// Empties the buffers while keeping their allocations for reuse.
     fn clear(&mut self) {
         self.folded.clear();
+        self.stems.clear();
         self.ranges.clear();
         self.dropped = 0;
     }
 
-    /// Records the term starting at `start` and ending at the current length.
+    /// Records the folded term in `folded` as one stemmed term.
     ///
-    /// The caller guarantees both offsets are UTF-8 boundaries inside `folded`.
-    fn commit(&mut self, start: usize) {
-        let end = self.folded.len();
-        if end - start > MAX_TERM_BYTES {
+    /// The order is the module's: the length check on the folded term, then the
+    /// stem, then the same length check on the stem. A term either check refuses
+    /// is counted in [`Tokens::dropped`] and never reaches `stems`.
+    fn commit(&mut self, stemmer: Stemmer) {
+        if self.folded.len() > MAX_TERM_BYTES {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
+        let stem = stemmer.apply(&self.folded);
+        // Snowball English keeps the first three bytes of every word it touches,
+        // so an empty stem is unreachable today. Keeping the folded word instead
+        // costs a rare term rather than an empty range.
+        let stem = if stem.is_empty() {
+            Cow::Borrowed(self.folded.as_str())
+        } else {
+            stem
+        };
+        if stem.len() > MAX_TERM_BYTES {
+            self.dropped = self.dropped.saturating_add(1);
+            return;
+        }
+        let start = self.stems.len();
+        let Some(end) = start.checked_add(stem.len()) else {
+            return;
+        };
         let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(end)) else {
-            // Unreachable while `MAX_FOLDED_BYTES` bounds `folded`; refusing the
+            // Unreachable while `MAX_FOLDED_BYTES` bounds `stems`; refusing the
             // term keeps the iterator panic-free if that invariant ever breaks.
             return;
         };
+        self.stems.push_str(&stem);
         self.ranges.push(start..end);
     }
 }
 
-/// Which stemming rule the tokenizer applies (S-2, S-2a).
+/// Which stemming rule the tokenizer applies (S-2, S-2a, R3-2).
 ///
-/// Exactly one variant in M3: stemming is off. It is part of
-/// [`TokenizerFingerprint`] so adding `Porter` later cannot silently reuse an
-/// index built with a different rule.
+/// Part of [`TokenizerFingerprint`], so a change of rule cannot silently reuse an
+/// index built with another one. [`Stemmer::None`] keeps the folded word and is
+/// what an index at `format_version` 7 was written with; [`Stemmer::Snowball`]
+/// is Snowball English, which the manifest reader also accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stemmer {
     /// No stemming: terms are the folded words themselves.
     None,
+    /// Snowball English (`rust-stemmers`), the rule this engine builds with.
+    Snowball,
+}
+
+impl Stemmer {
+    /// The term this rule produces, borrowing `term` when no rule applies.
+    fn apply<'t>(self, term: &'t str) -> Cow<'t, str> {
+        match self {
+            Self::None => Cow::Borrowed(term),
+            // Snowball assumes lowercase input, and folding ran first.
+            Self::Snowball => SnowballStemmer::create(Algorithm::English).stem(term),
+        }
+    }
+
+    /// The byte this rule contributes to a document reuse key (S-9).
+    ///
+    /// The one definition: a value that moves here re-lexes every document, so
+    /// no reader may invent its own.
+    #[must_use]
+    pub(crate) const fn code(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Snowball => 1,
+        }
+    }
+
+    /// The stable name this rule contributes to the manifest and its mismatch
+    /// message (S-2a).
+    #[must_use]
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Snowball => "snowball",
+        }
+    }
 }
 
 /// The stable identity of the tokenizer that produced an index (S-2a, §3.4).
@@ -185,7 +268,8 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    /// Creates the M3 tokenizer: algorithm `"v1"`, no stemming.
+    /// Creates the tokenizer this build indexes and queries with: algorithm
+    /// `"v1"` and no stemmer.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -222,10 +306,11 @@ impl Tokenizer {
     /// Tokenizes `text` into an existing [`Tokens`], reusing its allocations.
     ///
     /// Any previous contents are cleared. A buffer that has already held a
-    /// string of the same size does not grow again on later calls.
+    /// string of the same size does not grow again on later calls. A term the
+    /// stemmer shortens allocates inside the stemmer; nothing else here does.
     pub fn tokenize_into(&self, text: &str, out: &mut Tokens) {
         out.clear();
-        let mut current: Option<usize> = None;
+        let mut in_term = false;
 
         let bytes = text.as_bytes();
         let mut index = 0;
@@ -238,15 +323,17 @@ impl Tokenizer {
             if byte.is_ascii() {
                 index += 1;
                 if byte.is_ascii_alphanumeric() || byte == b'_' {
-                    if current.is_none() {
-                        current = Some(out.folded.len());
+                    if !in_term {
+                        in_term = true;
+                        out.folded.clear();
                     }
                     if out.folded.len() >= MAX_FOLDED_BYTES {
                         return;
                     }
                     out.folded.push(char::from(byte.to_ascii_lowercase()));
-                } else if let Some(start) = current.take() {
-                    out.commit(start);
+                } else if in_term {
+                    in_term = false;
+                    out.commit(self.stemmer);
                 }
                 continue;
             }
@@ -256,8 +343,9 @@ impl Tokenizer {
             };
             index += character.len_utf8();
             if is_term_char(character) {
-                if current.is_none() {
-                    current = Some(out.folded.len());
+                if !in_term {
+                    in_term = true;
+                    out.folded.clear();
                 }
                 for folded in character.to_lowercase() {
                     let Some(next) = out.folded.len().checked_add(folded.len_utf8()) else {
@@ -268,13 +356,14 @@ impl Tokenizer {
                     }
                     out.folded.push(folded);
                 }
-            } else if let Some(start) = current.take() {
-                out.commit(start);
+            } else if in_term {
+                in_term = false;
+                out.commit(self.stemmer);
             }
         }
 
-        if let Some(start) = current {
-            out.commit(start);
+        if in_term {
+            out.commit(self.stemmer);
         }
     }
 }
@@ -312,6 +401,20 @@ mod tests {
         tokens.iter().map(ToOwned::to_owned).collect()
     }
 
+    /// The Snowball rule, which the index selects at `format_version` 8
+    /// (SPEC §8.3). The same module builds it, so no second public constructor
+    /// exists on the product path.
+    fn snowball() -> Tokenizer {
+        Tokenizer {
+            stemmer: Stemmer::Snowball,
+        }
+    }
+
+    /// The stems Snowball English produces for `text`.
+    fn stems_of(text: &str) -> Vec<String> {
+        terms_with(&snowball(), text)
+    }
+
     #[test]
     fn splitting_table_covers_the_documented_rules() {
         let cases: &[(&str, &[&str])] = &[
@@ -327,6 +430,22 @@ mod tests {
         for (text, expected) in cases {
             assert_eq!(terms_of(text), *expected, "input {text:?}");
         }
+    }
+
+    // Case 1.1, the tokenizer half: three surface forms, one stem.
+    #[test]
+    fn case_1_1_okrs_okr_and_uppercase_okrs_produce_one_stem() {
+        assert_eq!(stems_of("okrs okr OKRs"), ["okr", "okr", "okr"]);
+    }
+
+    // Case 1.6: a term with no stemmable suffix keeps its folded form, so
+    // punctuation, digits and a lone stopword behave as they always have.
+    #[test]
+    fn case_1_6_digits_punctuation_and_a_stopword_are_not_stemmed() {
+        assert_eq!(stems_of("2024 3.14 v2"), ["2024", "3", "14", "v2"]);
+        assert_eq!(stems_of("!!! ... ,,, "), Vec::<String>::new());
+        assert_eq!(stems_of("the"), ["the"]);
+        assert_eq!(stems_of("is"), ["is"]);
     }
 
     #[test]
@@ -380,19 +499,22 @@ mod tests {
     }
 
     #[test]
-    fn tokenize_into_reuses_the_folded_buffer() {
+    fn tokenize_into_reuses_its_buffers() {
         let tokenizer = Tokenizer::new();
-        let text = "alpha ".repeat(512);
+        let text = "applied ".repeat(512);
         let mut tokens = Tokens::default();
 
         tokenizer.tokenize_into(&text, &mut tokens);
         let folded_capacity = tokens.folded.capacity();
+        let stems_capacity = tokens.stems.capacity();
         let ranges_capacity = tokens.ranges.capacity();
-        assert!(folded_capacity >= text.trim_end().len());
+        assert_eq!(tokens.len(), 512);
+        assert_eq!(tokens.stems, "applied".repeat(512));
 
         for _ in 0..16 {
             tokenizer.tokenize_into(&text, &mut tokens);
             assert_eq!(tokens.folded.capacity(), folded_capacity);
+            assert_eq!(tokens.stems.capacity(), stems_capacity);
             assert_eq!(tokens.ranges.capacity(), ranges_capacity);
         }
     }
@@ -462,11 +584,11 @@ mod tests {
                 let start = range.start as usize;
                 let end = range.end as usize;
                 prop_assert!(start < end, "empty range {start}..{end}");
-                prop_assert!(end <= tokens.folded.len(), "range past folded");
-                prop_assert!(tokens.folded.is_char_boundary(start));
-                prop_assert!(tokens.folded.is_char_boundary(end));
+                prop_assert!(end <= tokens.stems.len(), "range past the stems");
+                prop_assert!(tokens.stems.is_char_boundary(start));
+                prop_assert!(tokens.stems.is_char_boundary(end));
 
-                let term = &tokens.folded[start..end];
+                let term = &tokens.stems[start..end];
                 prop_assert!(!term.is_empty());
                 prop_assert!(term.len() <= MAX_TERM_BYTES);
                 prop_assert!(start >= previous_end, "ranges overlap or go backwards");

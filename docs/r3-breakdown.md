@@ -222,6 +222,7 @@ phase measures it rather than assuming.
 | R3-14 | The harness refuses a question file inside this repository | a private question must never become committable by accident |
 | R3-15 | The harness never grades | a script can count a grade, not decide whether a document answers a question |
 | R3-16 | The harness refuses an `--out` directory inside this repository | a bundle carries the question text, so an output directory in the tree is the same leak R3-14 names |
+| R3-18 | `Tokens` keeps the folded term in one buffer and the stemmed terms in a second, with ranges into the second | a stem changes a term's length, so a range into the folded text would not survive; two buffers keep `iter() -> &str` borrowed from `&Tokens` with no `unsafe` and no self-referential value |
 
 ## 5. Phases
 
@@ -250,10 +251,15 @@ grade file, and the guard's refusal is covered by a test. No ranking change.
 
 ### Phase 1 — the stemmer
 
-**Files.** `src/tokenize.rs` (the stem step), `src/index/mod.rs` and `src/index/build.rs` (the term
-table and the format constant), `src/search/mod.rs` (the query path), `Cargo.toml` (one dependency),
-`tests/tokenize.rs`, `tests/golden_scan.rs`, `tests/snapshots/golden_search__*.snap`, `SPEC.md`
-§3.3 and §8.3.
+**Files.** `src/tokenize.rs` (the stem step and the two buffers), `src/index/mod.rs` and
+`src/index/build.rs` (the format constant and the reuse key), `src/index/store.rs` (the manifest
+fingerprint and its reader), `src/search/mod.rs` (the query path), `src/engine.rs` (the cache-key
+test's manifest), `Cargo.toml` (one dependency), `tests/tokenize.rs`, `tests/golden_scan.rs`,
+`tests/snapshots/golden_search__*.snap`, `tests/cli_index.rs` (case 1.4), `tests/cli_search.rs`,
+`tests/api_envelope.rs`, `tests/publish.rs` and `tests/config_freshness.rs` (the stored version
+they name), `SPEC.md` §7.2 and §8.3. The original list named neither `src/index/store.rs` nor
+`src/engine.rs`, and it did not name the five test files that state a format version; the first two
+need a line each and the rest change one literal each.
 
 **Build.** One stem function, used at build time and at query time. The format constant moves to 8.
 

@@ -50,6 +50,10 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 fs4 = "1.1.0"
 # unique per-writer temp files: a shared `index.bin.new` is itself a race.
 tempfile = "3.27.0"
+# Snowball English stemming at the tokenizer boundary (R3 §2.1). Pure Rust, no C
+# toolchain, so the Windows cross-check still builds; about 300 lines of
+# table-driven rules we do not write or fuzz ourselves.
+rust-stemmers = "1.2.0"
 
 # The ONNX sentence-transformer of SPEC §7.2 behind the non-default `embeddings`
 # feature. Optional because `fastembed` pulls `ort`, which fetches a prebuilt
