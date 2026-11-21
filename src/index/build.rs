@@ -20,7 +20,7 @@ use crate::document::Document;
 use crate::graph::jaccard;
 use crate::id::{Blake3Hash, ChunkId, DocId};
 use crate::link;
-use crate::tokenize::{Stemmer, Tokenizer, TokenizerFingerprint, Tokens};
+use crate::tokenize::{Tokenizer, TokenizerFingerprint, Tokens};
 use crate::vault::identity;
 use crate::vault::resolve::strip_leading_date;
 
@@ -1050,7 +1050,7 @@ fn lex_key(
 ) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(tokenizer.algorithm.as_bytes());
-    hasher.update(&[0, stemmer_code(tokenizer.stemmer), 0]);
+    hasher.update(&[0, tokenizer.stemmer.code(), 0]);
     hasher.update(&chunker.max_chars.to_le_bytes());
     hasher.update(&chunker.overlap.to_bits().to_le_bytes());
     hasher.update(&[0]);
@@ -1065,12 +1065,6 @@ fn vec_key(id: &EmbedderId, title: &str) -> [u8; 32] {
     hasher.update(&[0]);
     hasher.update(title.as_bytes());
     *hasher.finalize().as_bytes()
-}
-
-fn stemmer_code(stemmer: Stemmer) -> u8 {
-    match stemmer {
-        Stemmer::None => 0,
-    }
 }
 
 #[cfg(test)]

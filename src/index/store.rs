@@ -1039,10 +1039,7 @@ fn embedder_name(id: &EmbedderId) -> String {
 }
 
 fn tokenizer_name(fingerprint: &TokenizerFingerprint) -> String {
-    let stemmer = match fingerprint.stemmer {
-        Stemmer::None => "none",
-    };
-    format!("{}/{stemmer}", fingerprint.algorithm)
+    format!("{}/{}", fingerprint.algorithm, fingerprint.stemmer.name())
 }
 
 fn chunker_name(chunker: ChunkingFingerprint) -> String {
@@ -1591,7 +1588,7 @@ impl Serialize for TokenizerFingerprint {
     where
         S: Serializer,
     {
-        (self.algorithm, "none").serialize(serializer)
+        (self.algorithm, self.stemmer.name()).serialize(serializer)
     }
 }
 
@@ -1601,14 +1598,26 @@ impl<'de> Deserialize<'de> for TokenizerFingerprint {
         D: Deserializer<'de>,
     {
         let (algorithm, stemmer) = <(String, String)>::deserialize(deserializer)?;
-        if algorithm != "v1" || stemmer != "none" {
+        // Two rules are readable: `none` is what an index at `format_version` 7
+        // was written with, and `snowball` is what this build writes.
+        let stemmer = match stemmer.as_str() {
+            "none" => Stemmer::None,
+            "snowball" => Stemmer::Snowball,
+            _ => {
+                return Err(D::Error::custom(format!(
+                    "unknown tokenizer fingerprint {algorithm}/{stemmer}"
+                )));
+            }
+        };
+        if algorithm != "v1" {
             return Err(D::Error::custom(format!(
-                "unknown tokenizer fingerprint {algorithm}/{stemmer}"
+                "unknown tokenizer fingerprint {algorithm}/{}",
+                stemmer.name()
             )));
         }
         Ok(Self {
             algorithm: Tokenizer::new().algorithm(),
-            stemmer: Stemmer::None,
+            stemmer,
         })
     }
 }
@@ -1728,6 +1737,49 @@ mod tests {
         let mut snapshot = sample_snapshot();
         snapshot.format_version = FORMAT_VERSION + 1;
         reject(&snapshot, "format_version");
+    }
+
+    /// R3-1: the manifest writes the rule it built with, and reads both rules.
+    #[test]
+    fn the_tokenizer_fingerprint_writes_its_rule_and_reads_both() {
+        let current = Tokenizer::new().fingerprint();
+        let json = serde_json::to_string(&current).expect("serialize");
+        assert_eq!(json, r#"["v1","none"]"#);
+        assert_eq!(current.stemmer.code(), 0);
+
+        let snowball = TokenizerFingerprint {
+            algorithm: "v1",
+            stemmer: Stemmer::Snowball,
+        };
+        assert_eq!(
+            serde_json::to_string(&snowball).expect("serialize"),
+            r#"["v1","snowball"]"#,
+            "the persisted name is the rule's own"
+        );
+        assert_eq!(snowball.stemmer.code(), 1);
+
+        let old: TokenizerFingerprint =
+            serde_json::from_str(r#"["v1","none"]"#).expect("a 7 index stays readable");
+        assert_eq!(old.stemmer, Stemmer::None);
+        let same: TokenizerFingerprint = serde_json::from_str(&json).expect("read back");
+        assert_eq!(same, current);
+
+        let error = serde_json::from_str::<TokenizerFingerprint>(r#"["v1","porter"]"#)
+            .expect_err("an unknown rule is refused");
+        assert!(
+            error
+                .to_string()
+                .contains("unknown tokenizer fingerprint v1/porter"),
+            "{error}"
+        );
+        let error = serde_json::from_str::<TokenizerFingerprint>(r#"["v2","snowball"]"#)
+            .expect_err("an unknown algorithm is refused");
+        assert!(
+            error
+                .to_string()
+                .contains("unknown tokenizer fingerprint v2/snowball"),
+            "{error}"
+        );
     }
 
     #[test]
