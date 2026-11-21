@@ -361,7 +361,7 @@ then the smaller change. On a dead tie, `off` wins, because it is today's behavi
 | # | condition | the number the close fills |
 |---|---|---|
 | 1 | The stemmer ships, `format_version` is 8, and an index at 7 is refused by a read and rebuilt once by `janus index` | 8 |
-| 2 | The strict query ships, and its default follows §2.3's rule | `document` or `off`, with the packet numbers that decided it |
+| 2 | The strict query ships, and its default follows §2.3's rule | **`off`**, because the repository packet read 2/10 and 7/10 with it on, below 4/10 and 9/10; this corpus opts in through `janus.toml` |
 | 3 | The blind judge's top-3 reaches 18 of 22, from 16, confirmed by two readers | **16/22 and 17/22** — missed by one and by two |
 | 4 | The repository packet holds 4/10 and 9/10, against a baseline dated 2026-11-21 at 5/10 and 8/10 (R3-17) | **2/10 and 7/10** with the shipped `off`; 2/10 and 8/10 with `document` — missed |
 | 5 | The private packet is no worse than 3/10 and 6/10 | **3/10 and 5/10** — one below the record, recorded |
