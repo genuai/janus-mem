@@ -322,7 +322,7 @@ fn case_2_4_a_format_mismatch_names_the_command_that_cures_it() {
     let path = vault.path().join(".janus").join("manifest.json");
     let text = fs::read_to_string(&path).expect("read the manifest");
     let mut manifest: Value = serde_json::from_str(&text).expect("the manifest is JSON");
-    assert_eq!(manifest["format_version"], json!(7), "{manifest}");
+    assert_eq!(manifest["format_version"], json!(8), "{manifest}");
     manifest["format_version"] = json!(999);
     fs::write(&path, serde_json::to_string(&manifest).expect("serialize")).expect("write it");
     // A read may not rebuild across a format boundary, so the answer is a code
@@ -475,7 +475,7 @@ fn case_2_6_the_code_table_is_total_and_faithful() {
             "index_needs_full_build",
             1,
             JanusError::IndexNeedsFullBuild {
-                reason: "format_version 999 != 7".to_owned(),
+                reason: "format_version 999 != 8".to_owned(),
             },
         ),
         (

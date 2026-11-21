@@ -691,6 +691,7 @@ aggregate  = clamp(factor(mode), 1.0, 1.25)              mode = [scoring] aggreg
 final      = relevance · authority · decay · corpus · aggregate
 ```
 
+- **Terms are stemmed, on both sides and in one place.** A document folds to lowercase words, drops a word over 64 bytes, and stems each term with Snowball English; a query takes the same path through the same tokenizer, so `okrs`, `okr` and `OKRs` are the one term `okr`. There is no query-only rule and no second tokenizer (R3-1). The rule and its position in the pipeline — after folding and after the length check — are part of the index format (§8.3): changing either bumps `format_version`.
 - **Admission is `relevance > 0`.** A chunk is a candidate when `relevance > 0`, not when `lexical > 0`, so a semantic-only match can enter the result set. At α = 0 the two rules coincide, which is what keeps the lexical path unchanged.
 - **α is configurable.** It is `[embedding] alpha` (§16.1), defaulting to the value above and clamped to `[0, 1]` with a config warning. `0.0` is the exact lexical path and is forced whenever no embedder resolves.
 - **The title boost is weighted by rarity.** `Q` is the set of distinct query terms, `T` the distinct terms of the document title, and `V` the terms the index holds. A rare query term in the title counts more than a common one, so a title needs no stoplist.
@@ -922,8 +923,10 @@ pub struct Snapshot {                  // .janus/index.bin
 
 `edges: Vec<Edge>` arrives in M5 P2, which bumps `format_version` to 5.
 
-The current version is **7**: R2b-1 reads a full date inside a file stem, so a stored date means
-something different, and no other rebuild trigger fires. An older index rebuilds once.
+The current version is **8**: R3-1 stems every term with Snowball English at index time and at query
+time, so a stored term means something different. The stemmer's position in the tokenizer pipeline
+(after folding and the 64-byte length check) is part of the format, so a change to the rule or to that
+order bumps this number again. An older index rebuilds once.
 
 Two rules make this cheap:
 

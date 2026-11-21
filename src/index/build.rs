@@ -1313,9 +1313,9 @@ mod tests {
             .terms
             .iter()
             .enumerate()
-            .find(|(index, _)| clean.snapshot.strings.get(StringId(*index as u32)) == Some("cache"))
+            .find(|(index, _)| clean.snapshot.strings.get(StringId(*index as u32)) == Some("cach"))
             .map(|(_, term)| term)
-            .expect("cache is in the index");
+            .expect("the stem of cache is in the index");
         assert_eq!(cache.df, 2);
         let postings =
             &clean.snapshot.postings[cache.postings.0 as usize..cache.postings.1 as usize];

@@ -1606,7 +1606,7 @@ mod tests {
     /// A manifest, with every compared field set to a value no other field uses.
     fn manifest() -> Manifest {
         Manifest {
-            format_version: 6,
+            format_version: 7,
             schema_version: 1,
             corpus_id: "main".to_owned(),
             built_root: "/vault".to_owned(),
@@ -1620,7 +1620,7 @@ mod tests {
             index_len: 128,
             tokenizer: TokenizerFingerprint {
                 algorithm: "v1",
-                stemmer: Stemmer::None,
+                stemmer: Stemmer::Snowball,
             },
             chunker: ChunkingFingerprint {
                 max_chars: 1200,

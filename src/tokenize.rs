@@ -18,8 +18,7 @@
 //!    later sits before the length check and before the stem.
 //! 3. **Drop a long term.** A folded term longer than [`MAX_TERM_BYTES`] (64)
 //!    bytes is dropped and counted in [`Tokens::dropped`].
-//! 4. **Stem.** The selected [`Stemmer`] rule: [`Stemmer::Snowball`] is Snowball
-//!    English and [`Stemmer::None`] keeps the folded word. A stem longer than
+//! 4. **Stem.** Snowball English ([`Stemmer::Snowball`]). A stem longer than
 //!    [`MAX_TERM_BYTES`] is dropped by the same rule and counted the same way.
 //!
 //! A term the stemmer returns unchanged is still the folded word.
@@ -65,6 +64,9 @@
 //! fingerprint change that forces a rebuild rather than a silent mismatch
 //! between old postings and new query terms.
 //!
+//! The same order is part of the on-disk format (`format_version` 8, SPEC §8.3):
+//! an index written before it holds unstemmed terms and is rebuilt once.
+//!
 //! # Example
 //!
 //! The terms borrow from `tokens`, so no lifetime annotation is needed:
@@ -75,7 +77,7 @@
 //! let tokenizer = Tokenizer::new();
 //! let tokens = tokenizer.tokenize("JANUS_WRITE m1-scan-parse");
 //! let terms: Vec<&str> = tokens.iter().collect();
-//! assert_eq!(terms, ["janus_write", "m1", "scan", "parse"]);
+//! assert_eq!(terms, ["janus_writ", "m1", "scan", "pars"]);
 //! ```
 
 use std::borrow::Cow;
@@ -201,9 +203,9 @@ impl Tokens {
 /// Which stemming rule the tokenizer applies (S-2, S-2a, R3-2).
 ///
 /// Part of [`TokenizerFingerprint`], so a change of rule cannot silently reuse an
-/// index built with another one. [`Stemmer::None`] keeps the folded word and is
-/// what an index at `format_version` 7 was written with; [`Stemmer::Snowball`]
-/// is Snowball English, which the manifest reader also accepts.
+/// index built with another one. [`Tokenizer::new`] always selects
+/// [`Stemmer::Snowball`]; `None` names the unstemmed rule a stored index at
+/// `format_version` 7 was written with, and the manifest reader still accepts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stemmer {
     /// No stemming: terms are the folded words themselves.
@@ -269,11 +271,11 @@ pub struct Tokenizer {
 
 impl Tokenizer {
     /// Creates the tokenizer this build indexes and queries with: algorithm
-    /// `"v1"` and no stemmer.
+    /// `"v1"` and Snowball English stemming.
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            stemmer: Stemmer::None,
+            stemmer: Stemmer::Snowball,
         }
     }
 
@@ -401,25 +403,14 @@ mod tests {
         tokens.iter().map(ToOwned::to_owned).collect()
     }
 
-    /// The Snowball rule, which the index selects at `format_version` 8
-    /// (SPEC §8.3). The same module builds it, so no second public constructor
-    /// exists on the product path.
-    fn snowball() -> Tokenizer {
-        Tokenizer {
-            stemmer: Stemmer::Snowball,
-        }
-    }
-
-    /// The stems Snowball English produces for `text`.
-    fn stems_of(text: &str) -> Vec<String> {
-        terms_with(&snowball(), text)
-    }
-
     #[test]
     fn splitting_table_covers_the_documented_rules() {
+        // Each expected term is the Snowball English stem of the folded word:
+        // `write` loses its final `e`, `parse` becomes `pars`, and a word with
+        // no suffix to strip is unchanged.
         let cases: &[(&str, &[&str])] = &[
-            ("JANUS_WRITE", &["janus_write"]),
-            ("m1-scan-parse", &["m1", "scan", "parse"]),
+            ("JANUS_WRITE", &["janus_writ"]),
+            ("m1-scan-parse", &["m1", "scan", "pars"]),
             ("v2.0", &["v2", "0"]),
             ("  foo, bar! (baz)?  ", &["foo", "bar", "baz"]),
             ("café", &["café"]),
@@ -435,17 +426,17 @@ mod tests {
     // Case 1.1, the tokenizer half: three surface forms, one stem.
     #[test]
     fn case_1_1_okrs_okr_and_uppercase_okrs_produce_one_stem() {
-        assert_eq!(stems_of("okrs okr OKRs"), ["okr", "okr", "okr"]);
+        assert_eq!(terms_of("okrs okr OKRs"), ["okr", "okr", "okr"]);
     }
 
     // Case 1.6: a term with no stemmable suffix keeps its folded form, so
     // punctuation, digits and a lone stopword behave as they always have.
     #[test]
     fn case_1_6_digits_punctuation_and_a_stopword_are_not_stemmed() {
-        assert_eq!(stems_of("2024 3.14 v2"), ["2024", "3", "14", "v2"]);
-        assert_eq!(stems_of("!!! ... ,,, "), Vec::<String>::new());
-        assert_eq!(stems_of("the"), ["the"]);
-        assert_eq!(stems_of("is"), ["is"]);
+        assert_eq!(terms_of("2024 3.14 v2"), ["2024", "3", "14", "v2"]);
+        assert_eq!(terms_of("!!! ... ,,, "), Vec::<String>::new());
+        assert_eq!(terms_of("the"), ["the"]);
+        assert_eq!(terms_of("is"), ["is"]);
     }
 
     #[test]
@@ -509,7 +500,7 @@ mod tests {
         let stems_capacity = tokens.stems.capacity();
         let ranges_capacity = tokens.ranges.capacity();
         assert_eq!(tokens.len(), 512);
-        assert_eq!(tokens.stems, "applied".repeat(512));
+        assert_eq!(tokens.stems, "appli".repeat(512));
 
         for _ in 0..16 {
             tokenizer.tokenize_into(&text, &mut tokens);
@@ -561,7 +552,7 @@ mod tests {
             fingerprint,
             TokenizerFingerprint {
                 algorithm: "v1",
-                stemmer: Stemmer::None,
+                stemmer: Stemmer::Snowball,
             }
         );
         assert_eq!(fingerprint, tokenizer.fingerprint());

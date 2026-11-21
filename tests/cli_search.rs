@@ -1411,11 +1411,24 @@ fn case_7_4_include_superseded_admits_what_the_status_gate_hid() {
     // The flag admits `status-lies.md`, whose window is closed, so it also
     // proves that the flag cancels the window gate (M5-9).
     let vault = graph_ready();
+    // `wins` stems to `win`, which the index holds, so the semantic path admits
+    // the two documents with no lexical match as well. The case is about the
+    // window-closed document, so it pins that document's rank in both runs.
+    let gated = search_json(vault.path(), &["wins", "--intent", "current"]);
+    assert!(
+        !result_paths(&gated).contains(&"bad/status-lies.md".to_owned()),
+        "the closed window hides it without the flag: {gated}"
+    );
+
     let flagged = search_json(
         vault.path(),
         &["wins", "--intent", "current", "--include-superseded"],
     );
-    assert_eq!(result_paths(&flagged), ["bad/status-lies.md"], "{flagged}");
+    assert_eq!(
+        result_paths(&flagged).first().map(String::as_str),
+        Some("bad/status-lies.md"),
+        "the flag admits the window-closed document, at rank 1: {flagged}"
+    );
 }
 
 #[test]
