@@ -130,6 +130,9 @@ const DEFAULT_ALPHA: f64 = 0.5;
 /// carries every rare query term. `0.0` reproduces the pre-boost ranking.
 const DEFAULT_TITLE_BOOST: f64 = 1.0;
 
+/// Default number of documents the strict query must return (§7.2, R3-2).
+const DEFAULT_MIN_RESULTS: usize = 3;
+
 /// Tag that opens the bytes [`Config::config_hash`] hashes.
 ///
 /// A new tag means a new encoding, so every index built under the old one is
@@ -172,6 +175,8 @@ pub struct Config {
     pub chunking: ChunkingConfig,
     /// Scoring parameters, consumed at query time (§7.2).
     pub scoring: ScoringConfig,
+    /// Query matching parameters, read at query time (§7.2, R3-2).
+    pub search: SearchConfig,
     /// Embedding parameters, consumed in M4.
     pub embedding: EmbeddingConfig,
     /// Link resolution parameters, consumed in M5.
@@ -601,6 +606,13 @@ impl Config {
                     .coverage_weight
                     .unwrap_or(DEFAULT_COVERAGE_WEIGHT),
             },
+            search: SearchConfig {
+                require_terms: resolve_require_terms(
+                    raw.search.require_terms.as_deref(),
+                    &mut warnings,
+                ),
+                min_results: resolve_min_results(raw.search.min_results.as_ref(), &mut warnings),
+            },
             embedding: EmbeddingConfig {
                 enabled: raw.embedding.enabled.unwrap_or(true),
                 model: raw
@@ -779,6 +791,47 @@ pub struct ChunkingConfig {
     pub max_chars: usize,
     /// Fraction of a chunk repeated into the next one when splitting.
     pub overlap: f64,
+}
+
+/// Query matching parameters (§7.2). Consumed at query time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchConfig {
+    /// Whether a result must hold every query term (§7.2, R3-2).
+    pub require_terms: RequireTerms,
+    /// The number of results the fill reaches for (§7.2, R3-2).
+    pub min_results: usize,
+}
+
+/// What a query requires of a result (§7.2, R3-2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RequireTerms {
+    /// Keep every document the ordinary ranking admits.
+    #[default]
+    Off,
+    /// Keep only a document whose own text holds every query term.
+    Document,
+}
+
+impl RequireTerms {
+    /// Every mode, in the order the documentation lists them.
+    pub const ALL: [Self; 2] = [Self::Off, Self::Document];
+
+    /// The config spelling.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Document => "document",
+        }
+    }
+
+    /// Parses the config spelling; `None` means the value is not one of them.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.as_str() == raw.trim())
+    }
 }
 
 /// Scoring parameters (§7.2). Consumed at query time.
@@ -1084,6 +1137,18 @@ pub enum ConfigWarning {
         /// The configured value.
         value: String,
     },
+    /// `[search] require_terms` was neither `off` nor `document`; the resolved
+    /// config uses `off`.
+    UnknownRequireTerms {
+        /// The configured value.
+        value: String,
+    },
+    /// `[search] min_results` was zero, negative or not a whole number; the
+    /// resolved config uses the default.
+    InvalidMinResults {
+        /// The configured value as TOML spelled it.
+        value: String,
+    },
 }
 
 impl fmt::Display for ConfigWarning {
@@ -1138,6 +1203,16 @@ impl fmt::Display for ConfigWarning {
                 "`scoring.aggregate` is `{value}`; expected `max`, `max_plus_top` or `coverage`, \
                  so `max` is used"
             ),
+            Self::UnknownRequireTerms { value } => write!(
+                f,
+                "`search.require_terms` is `{value}`; expected `off` or `document`, so `off` is \
+                 used"
+            ),
+            Self::InvalidMinResults { value } => write!(
+                f,
+                "`search.min_results` is {value}; expected a whole number greater than zero, so \
+                 {DEFAULT_MIN_RESULTS} is used"
+            ),
             Self::WriteSettingIgnored => write!(
                 f,
                 "`[mcp] allow_write` is ignored; a server serves writes only when it is started \
@@ -1168,6 +1243,7 @@ struct RawConfig {
     index: RawIndex,
     chunking: RawChunking,
     scoring: RawScoring,
+    search: RawSearch,
     embedding: RawEmbedding,
     links: RawLinks,
     mcp: RawMcp,
@@ -1256,6 +1332,15 @@ struct RawScoring {
     aggregate: Option<String>,
     top_weight: Option<f64>,
     coverage_weight: Option<f64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawSearch {
+    require_terms: Option<String>,
+    /// A signed value, so a negative number warns instead of failing the TOML
+    /// parse. `-1` is a typo to report, not a reason to refuse to start.
+    min_results: Option<toml::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1456,6 +1541,42 @@ fn resolve_undated(
         DEFAULT_UNDATED_AGE_DAYS
     };
     (undated, undated_age_days)
+}
+
+/// Resolves `[search] require_terms`, warning on a mode it does not know.
+///
+/// An unknown value is a typo, not a reason to refuse to start: warn once and
+/// keep `off`, which is the path every earlier release ran (R2b-2's shape).
+fn resolve_require_terms(value: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> RequireTerms {
+    match value {
+        None => RequireTerms::default(),
+        Some(raw) => RequireTerms::parse(raw).unwrap_or_else(|| {
+            warnings.push(ConfigWarning::UnknownRequireTerms {
+                value: raw.to_owned(),
+            });
+            RequireTerms::default()
+        }),
+    }
+}
+
+/// Resolves `[search] min_results`, warning on a value it cannot count with.
+///
+/// The raw value is signed on purpose: `-1` in a `usize` field would fail the
+/// TOML parse, and a typo must warn and fall back, never refuse to start.
+fn resolve_min_results(value: Option<&toml::Value>, warnings: &mut Vec<ConfigWarning>) -> usize {
+    let Some(value) = value else {
+        return DEFAULT_MIN_RESULTS;
+    };
+    let resolved = value
+        .as_integer()
+        .filter(|count| *count > 0)
+        .and_then(|count| usize::try_from(count).ok());
+    resolved.unwrap_or_else(|| {
+        warnings.push(ConfigWarning::InvalidMinResults {
+            value: value.to_string(),
+        });
+        DEFAULT_MIN_RESULTS
+    })
 }
 
 /// Resolves `[scoring] aggregate`, warning on a mode it does not know.

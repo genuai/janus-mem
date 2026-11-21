@@ -1708,6 +1708,10 @@ aggregate = "max"             # max | max_plus_top | coverage; default max
 top_weight = 0.10             # max_plus_top weight, default 0.10; 0 or less is neutral
 coverage_weight = 0.15        # coverage weight, default 0.15; 0 or less is neutral
 
+[search]
+require_terms = "off"         # off | document; unknown warns and uses off
+min_results = 3               # fill threshold; zero, negative or non-number warns and uses 3
+
 [embedding]
 enabled = true
 model = "AllMiniLML6V2"
