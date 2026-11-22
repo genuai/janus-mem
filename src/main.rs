@@ -16,6 +16,7 @@ use janus_mem::clock::SystemClock;
 use janus_mem::config::{self, Config};
 use janus_mem::engine::{Engine, Fleet};
 use janus_mem::error::JanusError;
+use janus_mem::freshness;
 use janus_mem::index::embed::{self, Embedder, ModelDirs, Resolved};
 use janus_mem::link::Corpora;
 use janus_mem::search::federate;
@@ -103,6 +104,19 @@ fn degraded_reason(reason: &str, detail: &str) -> String {
         "disabled" => "embeddings disabled in janus.toml; lexical only".to_owned(),
         "not compiled" => "embeddings not compiled; lexical only".to_owned(),
         other => format!("{other}: {detail}; lexical only"),
+    }
+}
+
+/// The embedder a freshness pass embeds with: the corpus's own resolution.
+///
+/// The loop resolves per pass, so a model that appears or disappears between
+/// passes changes the next pass, and a pass that cannot resolve one publishes
+/// a lexical generation. Resolution never errors: a missing model degrades to
+/// lexical, it does not fail a pass.
+fn loop_embedder(config: &Config) -> Option<Box<dyn Embedder>> {
+    match resolve_embedder(config) {
+        Resolved::Ready(embedder) => Some(embedder),
+        Resolved::Degraded(..) => None,
     }
 }
 
@@ -559,6 +573,47 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
                     paths,
                 },
             )
+        }
+
+        // One measure-decide-act pass, then the exit code (R4, SPEC §8.4).
+        // A disabled loop says so and exits: the config is the switch, and an
+        // explicit pass on a disabled corpus is a documented state, not an error.
+        Command::Watch { no_embeddings } => {
+            let (root, config) = corpus_config(workspace, cli.vault)?;
+            for warning in &config.warnings {
+                eprintln!("warning: {warning}");
+            }
+            if !config.freshness.enabled {
+                eprintln!(
+                    "freshness: disabled; set [freshness] enabled = true in janus.toml \
+                     to keep the index updated"
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            let factory: freshness::Factory = if no_embeddings {
+                Box::new(|_config: &Config| None)
+            } else {
+                Box::new(loop_embedder)
+            };
+            let index_dir = config::resolve_index_dir(&root, &config.index_dir);
+            let mut loop_ =
+                freshness::Loop::new(root.clone(), index_dir, factory, Arc::new(SystemClock));
+            match loop_.tick()? {
+                freshness::TickOutcome::Disabled => eprintln!("freshness: disabled"),
+                freshness::TickOutcome::Unchanged => {
+                    eprintln!("freshness: the index is current")
+                }
+                freshness::TickOutcome::Updated {
+                    full,
+                    reason,
+                    stats,
+                } => eprintln!(
+                    "freshness: {} ({reason}): {} documents rebuilt",
+                    if full { "rebuilt" } else { "refreshed" },
+                    stats.rebuilt
+                ),
+            }
+            Ok(())
         }
 
         // Reads load or rebuild a validated generation and print at most one
