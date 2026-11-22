@@ -23,7 +23,11 @@ fn metadata_vault() -> tempfile::TempDir {
     let root = dir.path();
     fs::write(
         root.join("janus.toml"),
-        "index_dir = \".janus\"\ncorpus_id = \"metadata\"\n",
+        // `alpha = 0` keeps the semantic channel out of this comparison. The case
+        // is about metadata neutrality on the lexical path; with a semantic
+        // channel the two titles embed differently, so relevance would differ for
+        // a reason that is not metadata (2026-11-22).
+        "index_dir = \".janus\"\ncorpus_id = \"metadata\"\n\n[embedding]\nalpha = 0.0\n",
     )
     .expect("write config");
     fs::create_dir_all(root.join("notes")).expect("create notes directory");
