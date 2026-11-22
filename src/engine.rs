@@ -532,8 +532,9 @@ impl Engine {
     ) -> Result<Receipt, JanusError> {
         let found = write::document_target(&self.root, named)
             .map_err(|error| commit_refusal(named, error))?;
-        let document = write::plan_document(&self.config, &params.frontmatter, &params.body, None)
-            .map_err(|error| patch_refusal(named, error))?;
+        let document =
+            write::plan_document(&self.config, named, &params.frontmatter, &params.body, None)
+                .map_err(|error| patch_refusal(named, error))?;
         let receipt = document_receipt(&self.root, &found, &document, dry_run);
         // A preview of a request that cannot succeed is misleading, so an
         // existing path is refused in both modes (case 5.2).
@@ -572,6 +573,7 @@ impl Engine {
         })?;
         let document = write::plan_document(
             &self.config,
+            named,
             &params.frontmatter,
             &params.body,
             Some(&bytes),
@@ -668,7 +670,7 @@ impl Engine {
             frontmatter.insert("title".to_owned(), Some(title.clone()));
         }
         frontmatter.insert("supersedes".to_owned(), Some(old_rel.clone()));
-        let new_document = write::plan_document(&self.config, &frontmatter, "", None)
+        let new_document = write::plan_document(&self.config, &new_named, &frontmatter, "", None)
             .map_err(|error| patch_refusal(&new_named, error))?;
 
         let old_hash = old_plan.as_ref().map_or_else(
@@ -1486,6 +1488,19 @@ fn patch_refusal(path: &Path, error: PatchError) -> JanusError {
             key,
             value,
             accepted,
+        },
+        // The corpus's `[write]` policy refused the key (the 2026-11-21
+        // decision): a retry with the same key cannot succeed, so the refusal
+        // keeps the key and the list the corpus spelled.
+        PatchError::KeyNotAllowed { key, allowed } => JanusError::KeyNotAllowed {
+            path: path.to_path_buf(),
+            key,
+            allowed,
+        },
+        // The document sits in a directory that admits new documents but never
+        // a change to one that exists.
+        PatchError::AppendOnly => JanusError::AppendOnly {
+            path: path.to_path_buf(),
         },
     }
 }

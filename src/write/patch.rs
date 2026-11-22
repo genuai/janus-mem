@@ -16,6 +16,7 @@ use crate::document::Status;
 use crate::id::Blake3Hash;
 use crate::vault::frontmatter::parse_date;
 
+use super::guard;
 use super::scan::{self, Scan, ValueShape};
 use super::validate;
 use super::value::render_value;
@@ -85,6 +86,11 @@ pub fn plan(text: &str, config: &Config, patch: &Patch) -> Result<Plan, PatchErr
             });
         }
     }
+    // The corpus write policy, before any byte is planned: a key the allowlist
+    // does not hold, and a document under an append-only directory, both earn
+    // a refusal here, where the path and the keys are known (M7b §2.4).
+    let key_names: Vec<&str> = keys.iter().map(|(key, _)| key.as_str()).collect();
+    guard::guard(config, &patch.path, &key_names, true)?;
     for (key, value) in &keys {
         if !scan::is_patch_key(key) {
             return Err(PatchError::KeyShape { key: key.clone() });
