@@ -124,6 +124,16 @@ const DEFAULT_UNDATED_AGE_DAYS: f64 = 365.0;
 /// (`docs/m4-breakdown.md` §14). One line, no code change.
 const DEFAULT_ALPHA: f64 = 0.5;
 
+/// Default seconds between freshness passes when no file event arrives (R4).
+const DEFAULT_FRESHNESS_INTERVAL_SECS: u64 = 5;
+
+/// Largest `interval` the `[freshness]` resolver accepts, in seconds: one day.
+///
+/// A larger value parses, but it can only mean "poll rarely", and a value that
+/// large is a typo on its face: no corpus waits a day for a pass it could run
+/// in a tick.
+const MAX_FRESHNESS_INTERVAL_SECS: f64 = 86_400.0;
+
 /// Default weight of the title boost in `relevance` (§7.2, M4C §3.1).
 ///
 /// `1.0` is the full formula, so the largest boost is `2.0` on a title that
@@ -157,6 +167,32 @@ pub enum Refresh {
     Manual,
 }
 
+/// The `[freshness]` section: the control loop that keeps the index current
+/// (R4, SPEC §8.4, §16.1).
+///
+/// Off by default: a read and `janus index` already keep an index current on
+/// demand, and a watcher nobody asked for is a surprise. A corpus that wants
+/// the index always current sets `enabled = true`, and then `janus watch` runs
+/// the loop as a command and `janus mcp` runs it in a background thread. The
+/// section is read per call, so it is not part of [`Config::config_hash`]: a
+/// flip of the switch changes what runs, not what the index stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FreshnessConfig {
+    /// Run the freshness loop.
+    pub enabled: bool,
+    /// Seconds between passes when no file event arrives.
+    pub interval_secs: u64,
+}
+
+impl Default for FreshnessConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_secs: DEFAULT_FRESHNESS_INTERVAL_SECS,
+        }
+    }
+}
+
 /// A fully resolved corpus config. Cheap to read, expensive to build — build
 /// once per process (§8.4).
 #[derive(Debug, Clone)]
@@ -183,6 +219,9 @@ pub struct Config {
     pub links: LinksConfig,
     /// MCP-server parameters, consumed in M6.
     pub mcp: McpConfig,
+    /// Freshness-loop parameters, consumed by `janus watch` and the `janus mcp`
+    /// background loop (R4).
+    pub freshness: FreshnessConfig,
     /// Everything odd but survivable about the file itself.
     pub warnings: Vec<ConfigWarning>,
     /// Frontmatter key aliases, indexed by [`Field`].
@@ -587,6 +626,12 @@ impl Config {
         if raw.mcp.allow_write == Some(true) {
             warnings.push(ConfigWarning::WriteSettingIgnored);
         }
+        let interval_secs =
+            resolve_freshness_interval(raw.freshness.interval.as_ref(), &mut warnings);
+        let freshness = FreshnessConfig {
+            enabled: raw.freshness.enabled.unwrap_or(false),
+            interval_secs,
+        };
         Self {
             corpus_id,
             index_dir,
@@ -630,6 +675,7 @@ impl Config {
             mcp: McpConfig {
                 max_chars: raw.mcp.max_chars.unwrap_or(4000),
             },
+            freshness,
             links: LinksConfig {
                 allow_disjoint_supersession: raw.links.allow_disjoint_supersession.unwrap_or(false),
             },
@@ -1149,6 +1195,12 @@ pub enum ConfigWarning {
         /// The configured value as TOML spelled it.
         value: String,
     },
+    /// `[freshness] interval` is not a usable number of seconds; the resolved
+    /// config uses the default.
+    BadFreshnessInterval {
+        /// The configured value as TOML spelled it.
+        value: String,
+    },
 }
 
 impl fmt::Display for ConfigWarning {
@@ -1213,6 +1265,11 @@ impl fmt::Display for ConfigWarning {
                 "`search.min_results` is {value}; expected a whole number greater than zero, so \
                  {DEFAULT_MIN_RESULTS} is used"
             ),
+            Self::BadFreshnessInterval { value } => write!(
+                f,
+                "`freshness.interval` is {value}; expected seconds between 0 and one day, so \
+                 {DEFAULT_FRESHNESS_INTERVAL_SECS} is used"
+            ),
             Self::WriteSettingIgnored => write!(
                 f,
                 "`[mcp] allow_write` is ignored; a server serves writes only when it is started \
@@ -1247,6 +1304,7 @@ struct RawConfig {
     embedding: RawEmbedding,
     links: RawLinks,
     mcp: RawMcp,
+    freshness: RawFreshness,
 }
 
 /// `[frontmatter]`. `None` means "not specified, use the default list"; `Some`
@@ -1357,6 +1415,15 @@ struct RawEmbedding {
 #[serde(default)]
 struct RawLinks {
     allow_disjoint_supersession: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawFreshness {
+    enabled: Option<bool>,
+    /// A signed value, so a negative interval warns instead of failing the TOML
+    /// parse.
+    interval: Option<toml::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1557,6 +1624,36 @@ fn resolve_require_terms(value: Option<&str>, warnings: &mut Vec<ConfigWarning>)
             RequireTerms::default()
         }),
     }
+}
+
+/// Resolves `[freshness] interval` in seconds, warning on a value it cannot
+/// use.
+///
+/// The raw value is signed on purpose, exactly as [`resolve_min_results`]: a
+/// `-1` must warn and fall back, never refuse to start. A value that is not a
+/// number, is not finite, is not positive, or passes one day is a typo.
+fn resolve_freshness_interval(
+    value: Option<&toml::Value>,
+    warnings: &mut Vec<ConfigWarning>,
+) -> u64 {
+    let Some(value) = value else {
+        return DEFAULT_FRESHNESS_INTERVAL_SECS;
+    };
+    // TOML keeps integers and floats apart, and `5` is the natural way to
+    // write an interval, so both shapes resolve.
+    let seconds = value
+        .as_integer()
+        .map(|n| n as f64)
+        .or_else(|| value.as_float());
+    let usable = seconds.filter(|seconds| {
+        seconds.is_finite() && *seconds > 0.0 && *seconds <= MAX_FRESHNESS_INTERVAL_SECS
+    });
+    usable.map(|seconds| seconds as u64).unwrap_or_else(|| {
+        warnings.push(ConfigWarning::BadFreshnessInterval {
+            value: value.to_string(),
+        });
+        DEFAULT_FRESHNESS_INTERVAL_SECS
+    })
 }
 
 /// Resolves `[search] min_results`, warning on a value it cannot count with.

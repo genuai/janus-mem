@@ -4,7 +4,7 @@
 //! The library reports through [`EmbedSink`]; this module decides whether a
 //! human sees it, and how often.
 //!
-//! ```
+//! ```text
 //! embedded 8192/27234 chunks (30%)  ~12 min left
 //! ```
 //!
