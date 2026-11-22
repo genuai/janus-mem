@@ -87,9 +87,15 @@ the only place the `fastembed` module is compiled at all.
 After a milestone merges, rebuild the local binary that agents run:
 
 ```bash
-cargo install --path . --locked   # release build into ~/.cargo/bin
-janus --version                   # the version the next dogfood run will use
+scripts/install.sh                 # release, locked, embeddings on, then verify
+janus --version                    # the version the next dogfood run will use
 ```
+
+The script installs with `--features embeddings` and then fails if
+`janus status` reports `embeddings.available: false`. **Do not run
+`cargo install --path . --locked` by hand**: it builds the default feature set,
+which is lexical only, and a graded number from that binary is not a number
+about the product. The R3 trial lost a day to exactly that (2026-11-22).
 
 Record the commit the binary was built from. A finding that comes from a stale
 binary is not a finding: the index is written by one version and queried by

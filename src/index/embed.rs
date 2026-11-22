@@ -402,8 +402,15 @@ pub mod fastembed {
     ///
     /// Read-only and model-free: five `is_file` probes per candidate, no
     /// listing, no load, no socket. Precedence is `[embedding] model_dir`, then
-    /// `JANUS_MODEL_DIR`, then the cache directory (V-25); `None` is what
+    /// `JANUS_MODEL_DIR`, then the cache directory; `None` is what
     /// [`resolve`](super::resolve) reports as `model not found`.
+    ///
+    /// An explicit setting is **authoritative**: a configured or exported
+    /// directory is the only one probed, and the cache is read only when the
+    /// caller named nothing. The old rule fell through to the cache, so a pin
+    /// that came up empty silently loaded whatever model the machine happened
+    /// to have cached (R4 decision, 2026-11-22). A pin that names the wrong
+    /// directory now degrades with that directory in the message.
     #[must_use]
     pub fn model_dir(dirs: &ModelDirs) -> Option<PathBuf> {
         search_roots(dirs)
@@ -425,21 +432,16 @@ pub mod fastembed {
             .join(", ")
     }
 
-    /// The candidate directories in precedence order, without duplicates.
+    /// The candidate directories, one at most.
     ///
-    /// De-duplication is why a user who points both `model_dir` and
-    /// `JANUS_MODEL_DIR` at one directory sees it once in the message.
+    /// The first explicit setting wins and the cache is the default for a
+    /// caller who named nothing. One entry is why a message names the directory
+    /// that failed rather than three that were never meant to be tried.
     fn search_roots(dirs: &ModelDirs) -> Vec<PathBuf> {
-        let mut roots: Vec<PathBuf> = Vec::with_capacity(3);
-        for root in [dirs.config.as_ref(), dirs.env.as_ref(), Some(&dirs.cache)]
-            .into_iter()
-            .flatten()
-        {
-            if !roots.iter().any(|seen| seen == root) {
-                roots.push(root.clone());
-            }
-        }
-        roots
+        dirs.config
+            .clone()
+            .or_else(|| dirs.env.clone())
+            .map_or_else(|| vec![dirs.cache.clone()], |root| vec![root])
     }
 
     /// A sentence-transformer loaded from disk through ONNX Runtime.
@@ -884,13 +886,59 @@ mod tests {
     #[test]
     #[cfg(feature = "embeddings")]
     fn the_configured_directory_wins_over_the_cache() {
-        // V-25's precedence: config, then the environment, then the cache.
+        // Precedence: config, then the environment, then the cache.
         let configured = model_fixture(b"not a model");
         let cached = model_fixture(b"not a model either");
         let dirs = ModelDirs {
             config: Some(configured.path().to_path_buf()),
             env: None,
             cache: cached.path().to_path_buf(),
+        };
+
+        assert_eq!(
+            fastembed::model_dir(&dirs),
+            Some(configured.path().to_path_buf())
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "embeddings")]
+    fn an_explicit_directory_that_is_empty_does_not_fall_through_to_the_cache() {
+        // The cache is a default for a caller who named nothing. A pin that
+        // names a directory is an instruction, and a machine that happens to
+        // hold a cached model must not silently override it (2026-11-22).
+        let cached = model_fixture(b"not a model");
+        let empty = tempfile::tempdir().expect("tempdir");
+
+        for dirs in [
+            ModelDirs {
+                config: Some(empty.path().to_path_buf()),
+                env: None,
+                cache: cached.path().to_path_buf(),
+            },
+            ModelDirs {
+                config: None,
+                env: Some(empty.path().to_path_buf()),
+                cache: cached.path().to_path_buf(),
+            },
+        ] {
+            assert_eq!(
+                fastembed::model_dir(&dirs),
+                None,
+                "an explicit directory is the only one probed"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "embeddings")]
+    fn the_configured_directory_wins_over_the_environment() {
+        let configured = model_fixture(b"not a model");
+        let exported = model_fixture(b"not a model either");
+        let dirs = ModelDirs {
+            config: Some(configured.path().to_path_buf()),
+            env: Some(exported.path().to_path_buf()),
+            cache: PathBuf::from("/no/such/model/cache"),
         };
 
         assert_eq!(

@@ -862,7 +862,7 @@ janus-mem/
 | IDs | `ulid` | Sortable IDs for generated docs |
 | Parallelism | `rayon` | Vector math, embedding batches |
 | Logging | `tracing`, `tracing-subscriber` | stderr only; **never** stdout (would corrupt MCP) |
-| Embeddings (opt-in) | `fastembed` | Feature `embeddings`, **non-default**; ONNX Runtime via `ort`; **no runtime download** — the model is read from `JANUS_MODEL_DIR` or `[embedding] model_dir`, and the build degrades when it is absent |
+| Embeddings (opt-in) | `fastembed` | Feature `embeddings`, **non-default**; ONNX Runtime via `ort`; **no runtime download** — the model is read from `[embedding] model_dir`, else `JANUS_MODEL_DIR`, else the platform model cache, and the build degrades when the chosen directory is absent. An explicit setting is authoritative: when either names a directory, that directory is the only one probed, so a pin that came up empty degrades instead of loading whatever the machine had cached (2026-11-22) |
 | MCP | `rmcp` (DECISION GATE) | Official Rust MCP SDK; hand-rolled JSON-RPC fallback |
 | Index access (M8) | `memmap2`, `bytemuck` | Zero-copy read of `vectors.f32` (§8.3) |
 | Dev | `insta`, `proptest`, `criterion`, `tempfile`, `assert_cmd`, `predicates` | |
