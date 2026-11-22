@@ -584,3 +584,44 @@ is a different phase with its own measurement (R3-19); R3-2 does not add one.
 **Not done here.** Any score, weight, authority, decay, status-gate, supersession, tie-break,
 chunker or tokenizer change. No new CLI flag: the mode comes from the corpus config. The 22-question
 blind judge and the record are R3-3.
+
+### R3 close, re-measured with the embedded build — 2026-11-22
+
+**Why.** The R3 close graded a binary that was silently lexical only: `cargo install --path .`
+builds the default feature set, and the `embeddings` feature is not in it. The numbers were real,
+the artifact was not the product. The install recipe now fails unless the installed binary reports
+`embeddings.available: true` (`scripts/install.sh`, PR #158).
+
+**Corpus and build.** Vault copy of 2,704 documents and 35,766 chunks, `format_version` 8,
+`index_sha` `2faca186…c33dac2`, built by `janus 0.2.1+format-8` with `AllMiniLML6V2`, alpha 0.5,
+`require_terms = off` (the shipped configuration).
+
+**Measured.** The same 22 questions, the same method as §7: bundles anonymised, two independent
+readers, no reader saw a setting name or another reader's grades.
+
+| build | top-1 | top-3 |
+|---|---|---|
+| lexical, R3 close (readers a and b) | 12/22, 12/22 | 16/22, 16/22 |
+| **embeddings, this run (readers a and b)** | **13/22, 13/22** | **17/22, 17/22** |
+
+The two readers agreed on the rank of all 22 questions, which is tighter than the one-question noise
+recorded in §7.
+
+**The five misses, and where the answering document ranks.** All five exist and are retrieved; none
+is missing from the corpus.
+
+| qid | answering document's rank | what the top three do instead |
+|---|---|---|
+| H3 | 4 | name the platform threshold, not the shorts goal |
+| P5 | 7 | name a platform floor, not the year-end target |
+| P4 | 8 | give the daily-log naming rule, not the work-record rule |
+| P3 | 12 | name the cold-rule pattern, not the reason it fails |
+| P10 | 33 | name the script's subject, not the defect |
+
+**What this says about G1.** SPEC §2.1 asks for the active authoritative document in the top three
+on 90% of a hand-labelled set: 20 of 22. The reader instrument reads 17. Every one of the five is an
+ordering miss inside the top 33, so the gap is bounded and testable, not a recall problem.
+
+**Not comparable: gold-path grading.** A gold-path check on the same corpus reports higher, because
+it asks whether a named path is present rather than whether a reader accepts the document. The R3
+record uses readers; a gold-path number is not a substitute and must be labelled as one.
