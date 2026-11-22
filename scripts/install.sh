@@ -60,7 +60,14 @@ else
 fi
 
 status=$("$janus" --vault "$probe" status --json 2>/dev/null || true)
-available=$(printf '%s' "$status" | sed -n 's/.*"available": *\(true\|false\).*/\1/p' | head -1)
+# POSIX tools only: BSD sed has no `\|` alternation, so the read is a fixed
+# string on a space-stripped copy of the JSON. A parse that silently returned
+# empty would fail every macOS host, which is the one thing this check cannot do.
+flat=$(printf '%s' "$status" | tr -d ' \n')
+available=false
+case $flat in
+  *'"embeddings":{"available":true'*) available=true ;;
+esac
 reason=$(printf '%s' "$status" | sed -n 's/.*"degraded": *"\([^"]*\)".*/\1/p' | head -1)
 
 if [[ $available == true ]]; then
