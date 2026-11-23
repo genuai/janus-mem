@@ -533,7 +533,7 @@ fn run_walk(
             continue;
         };
 
-        let (path, metadata) = match admit_file(root, &entry) {
+        let (path, metadata) = match admit_file(root, &config, &entry) {
             Ok(admitted) => admitted,
             Err(skip) => {
                 if let Ok(mut guard) = skipped.lock() {
@@ -567,24 +567,34 @@ fn run_walk(
 /// the corpus (§8.5).
 ///
 /// Returns the path to record and the target's metadata, or the reason to skip.
-fn admit_file(root: &Path, entry: &DirEntry) -> Result<(PathBuf, std::fs::Metadata), SkipReason> {
+fn admit_file(
+    root: &Path,
+    config: &Config,
+    entry: &DirEntry,
+) -> Result<(PathBuf, std::fs::Metadata), SkipReason> {
     let path = entry.path();
 
     if entry.path_is_symlink() {
-        // A file symlink is admitted only if it points inside the corpus. The
-        // link's own path is what identifies the document; the target is only
-        // provenance.
-        match confine(root, path) {
-            Ok(resolved) => {
-                let metadata =
-                    std::fs::metadata(&resolved).map_err(|_| SkipReason::SymlinkEscape)?;
-                if !metadata.is_file() {
-                    return Err(SkipReason::SymlinkedDirectory);
-                }
-                return Ok((path.to_path_buf(), metadata));
-            }
-            Err(_) => return Err(SkipReason::SymlinkEscape),
+        // A file symlink is admitted only if it points inside the corpus **and**
+        // its target is not excluded in its own right. Without the second half,
+        // `alias.md -> private/secret.md` returns a document that `private/**`
+        // excludes: the rules saw the link's name, never the file it opens
+        // (2026-11-22 audit, finding 2). The resolved path is what gets read, so
+        // a later swap of the link cannot redirect the read.
+        let Ok(resolved) = confine(root, path) else {
+            return Err(SkipReason::SymlinkEscape);
+        };
+        let Some(target_rel) = rel_path_of(root, &resolved) else {
+            return Err(SkipReason::SymlinkEscape);
+        };
+        if config.is_excluded(&target_rel) {
+            return Err(SkipReason::ConfigExclude);
         }
+        let metadata = std::fs::metadata(&resolved).map_err(|_| SkipReason::SymlinkEscape)?;
+        if !metadata.is_file() {
+            return Err(SkipReason::SymlinkedDirectory);
+        }
+        return Ok((resolved, metadata));
     }
 
     let metadata = entry.metadata().map_err(|_| SkipReason::NonUtf8Path)?;
@@ -718,9 +728,39 @@ pub struct FileContent {
 /// [`JanusError::ChangedDuringRead`] when the retry budget is exhausted.
 pub fn read_consistent(path: &Path) -> Result<FileContent, JanusError> {
     for _ in 0..READ_ATTEMPTS {
-        let before = std::fs::metadata(path)?;
-        let bytes = std::fs::read(path)?;
-        let after = std::fs::metadata(path)?;
+        // Reads never follow a link. The walk admits a symlink by handing over
+        // its resolved target, so a path that is a link here was replaced
+        // between discovery and this read: reading it would follow whatever the
+        // replacer pointed at, including a file outside the corpus (2026-11-22
+        // audit, finding 1). `symlink_metadata` inspects the entry itself.
+        let before = std::fs::symlink_metadata(path)?;
+        if before.file_type().is_symlink() {
+            return Err(JanusError::ChangedDuringRead {
+                path: path.to_path_buf(),
+            });
+        }
+        // One handle, and the bytes come from the inode that was inspected. On
+        // unix the handle's identity is compared with the inspected entry, so a
+        // replacement between the two is retried rather than trusted. Without
+        // `openat` or `O_NOFOLLOW` (which need a dependency this project does
+        // not take) that comparison is the strongest check available.
+        let mut file = std::fs::File::open(path)?;
+        let opened = file.metadata()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            if (opened.dev(), opened.ino()) != (before.dev(), before.ino()) {
+                continue;
+            }
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        std::io::Read::read_to_end(&mut file, &mut bytes)?;
+        let after = std::fs::symlink_metadata(path)?;
+        if after.file_type().is_symlink() {
+            return Err(JanusError::ChangedDuringRead {
+                path: path.to_path_buf(),
+            });
+        }
 
         let read_len = bytes.len() as u64;
         // Both `modified()` results are compared as `Option`s: a filesystem that
@@ -1195,6 +1235,38 @@ mod tests {
 
         let resolved = resolve_corpus(Some(explicit.clone())).unwrap();
         assert_eq!(resolved, dunce::canonicalize(&explicit).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_refuses_a_path_that_became_a_link() {
+        // Audit finding 1: a file checked at discovery can be replaced by a
+        // symlink before the read, and the read used to follow it. Reads never
+        // follow a link: the walk hands over a resolved target instead.
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside.md");
+        fs::write(&outside, b"outside the corpus").unwrap();
+        let link = dir.path().join("link.md");
+        symlink(&outside, &link).unwrap();
+
+        let error = read_consistent(&link).unwrap_err();
+        assert!(
+            matches!(error, JanusError::ChangedDuringRead { .. }),
+            "expected a changed-during-read refusal, got {error}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_of_a_regular_file_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.md");
+        fs::write(&file, b"# a").unwrap();
+
+        let content = read_consistent(&file).unwrap();
+        assert_eq!(content.bytes, b"# a");
     }
 
     #[test]

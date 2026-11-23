@@ -49,7 +49,12 @@ pub const LOCK_FILE: &str = "lock";
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Prefix of every publication temp file, swept under the lock only (§3.5).
-const TEMP_PREFIX: &str = ".tmp";
+///
+/// Namespaced to this tool. A bare `.tmp` prefix is what made the sweep delete
+/// a user's `.tmp-important` file when `index_dir` named a shared directory
+/// (2026-11-22 audit, finding 3): a temp name is this tool's to choose, and a
+/// temp name it did not choose is not its to delete.
+const TEMP_PREFIX: &str = ".janus-tmp";
 
 /// The reader's bounded retry schedule (§3.5 step 4): three retries after the
 /// first attempt, because a publication takes milliseconds, not seconds.
@@ -734,7 +739,10 @@ fn drop_vectors(dir: &Path, documents: Option<usize>) -> Result<bool, JanusError
 
 /// Writes `bytes` to a uniquely named temp file in `dir` and syncs it.
 fn write_temp(dir: &Path, bytes: &[u8]) -> Result<NamedTempFile, JanusError> {
-    let mut temp = NamedTempFile::new_in(dir).map_err(|source| write_error(dir, source))?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(TEMP_PREFIX)
+        .tempfile_in(dir)
+        .map_err(|source| write_error(dir, source))?;
     temp.write_all(bytes)
         .and_then(|()| temp.as_file().sync_all())
         .map_err(|source| write_error(temp.path(), source))?;
@@ -757,7 +765,7 @@ fn sweep_temps(dir: &Path) -> Result<(), JanusError> {
     };
     for entry in entries {
         let entry = entry.map_err(|source| io_error(dir, source))?;
-        if !entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
+        if !is_own_temp(&entry.file_name().to_string_lossy()) {
             continue;
         }
         if entry.file_type().is_ok_and(|kind| kind.is_file()) {
@@ -766,6 +774,20 @@ fn sweep_temps(dir: &Path) -> Result<(), JanusError> {
         }
     }
     Ok(())
+}
+
+/// Whether a name is one this module writes: `.tmp<pid>-<attempt>`.
+///
+/// The sweep used to remove every regular file starting with `.tmp`, which is a
+/// deletion outside the vault when `index_dir` points elsewhere: a user's
+/// `.tmp-important` file in that directory went with the next rebuild
+/// (2026-11-22 audit, finding 3). Only the shape this module writes is a
+/// candidate, so a shared cache directory is safe to point at.
+fn is_own_temp(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(TEMP_PREFIX) else {
+        return false;
+    };
+    !rest.is_empty() && rest.len() <= 64 && rest.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
 /// Syncs a directory so both renames are durable (§3.5, §8.7).

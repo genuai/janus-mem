@@ -1669,13 +1669,17 @@ fn write_human(out: &mut impl io::Write, r: &Report) {
             }
         }
         for hit in &r.results {
-            let crumb = hit.breadcrumb.join(" > ");
+            let crumb = crate::text::escape_control(&hit.breadcrumb.join(" > ")).into_owned();
             // A workspace row names its corpus in the qualified-path form a
             // cross-corpus link already uses (§3.2, M6b-6).
-            let rel_path = match &hit.corpus {
+            // A path is data. A control character in it would reach the
+            // terminal as itself and could hide or rewrite a row (2026-11-22
+            // audit, finding 4).
+            let rel_path = crate::text::escape_control(&match &hit.corpus {
                 Some(id) => format!("{id}:{}", hit.rel_path),
                 None => hit.rel_path.clone(),
-            };
+            })
+            .into_owned();
             let mut row = vec![
                 format!("{:.4}", hit.scores.final_score),
                 format!("{:.2}", hit.scores.authority),
