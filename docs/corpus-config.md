@@ -238,9 +238,11 @@ existed.
 
 **The finding it prevents.** A strict query that only looks at one chunk drops
 the answering document, because a long document can hold its terms in separate
-chunks. The filter is document-wide for that reason. On the repository packet
-the mode held 2 of 10 at rank 1 and 8 of 10 in the top three, below the 4 and 9
-bar, so the shipped default stays `off`. A corpus can turn it on and measure its
+chunks. The filter is document-wide for that reason. The mode is the shipped
+default since 0.4.0: the repository packet held 4 of 10 at rank 1 and 10 of 10 in
+the top three, and the blind judge read 20 of 22 against 17 with it off. Function
+words are not required, so a question that says "when" does not demand "when"
+from the document that answers it. A corpus can still set `off` and measure its
 own packet.
 
 The name `[search]` also appears in a **workspace** file, where it holds

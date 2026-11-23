@@ -7,6 +7,43 @@ the prior tag.
 
 Nothing yet.
 
+## 0.4.0 - 2026-11-23
+
+The strict query becomes the default, because R3 §2.3 fixed the rule before the
+numbers and the numbers met it.
+
+### Changed
+
+- `[search] require_terms` defaults to `document`. The filter keeps only a
+  document whose own text holds every **content** word of the query, then fills
+  from the ordinary ranking when fewer than `min_results` survive. Function words
+  are ranked but not required, from a fixed English list applied to the filter
+  alone: no stored term and no score changes, and `format_version` stays 8. An
+  unknown value still warns and falls back to `off`, because a typo must not
+  switch a filter on.
+
+### Measured
+
+| configuration | repository packet, rank 1 / top 3 | blind judge, top 3 | canaries |
+|---|---|---|---|
+| lexical, R3 close | 2/10, 7/10 | 16/22, 16/22 | 5/5 |
+| embeddings, filter off | 2/10, 8/10 | 17/22, 17/22 | 5/5 |
+| **embeddings, filter on** | **4/10, 10/10** | **20/22, 20/22** | **5/5** |
+
+Two blind readers per judge row. G1's bar is 90% of a hand-labelled set, which is
+20 of 22, and this reads 20. The two misses (H3, P10) are the two the R3 record
+already named as facts no single document states.
+
+### Known gap: latency
+
+`janus search` takes **308 ms** p50 with embeddings on a 2,725-document corpus,
+and 190 ms lexical. The filter accounts for none of it (308.1 ms with the filter
+off against 307.8 ms on); the cost is that every CLI invocation loads the ONNX
+model. The 300 ms R3 bar is therefore missed by the embedded build, and that bar
+was written for the lexical one. The real target is G4's in-process p50 under
+10 ms, which a one-shot CLI cannot show. Closing it means a resident process or
+an mmap load path, which is M8 work and not a filter decision.
+
 ## 0.3.0 - 2026-11-22
 
 The first batch graded against the binary a user installs. Tag `v0.3.0`.
@@ -17,7 +54,7 @@ The first batch graded against the binary a user installs. Tag `v0.3.0`.
   engine no longer falls through to the platform model cache when the named
   directory is empty, so a pin that came up empty degrades with that directory in
   the message instead of silently loading whatever model the machine had cached.
-  `janus status` on an indexed corpus had hidden the same gap: it reports the
+  `janus status` on an indexed corpus had hidden the same gap: it reported the
   embedder the index was built with, which a lexical-only binary cannot load.
 
 ### Added
@@ -33,7 +70,7 @@ The first batch graded against the binary a user installs. Tag `v0.3.0`.
 - R3 re-measured with the embedded build on a stated corpus (2,704 documents,
   35,766 chunks, `index_sha 2faca186…`, alpha 0.5, filter off): 22 questions,
   two independent readers, top-1 13 of 22 and top-3 17 of 22, against 12 and 16
-  for the lexical build. The five misses are all retrieved between rank 4 and
-  rank 33, so the remaining gap is ordering, not recall.
-- `scripts/install.sh --check` passes on the tagged build, and reports
+  for the lexical build. The five misses were all retrieved between rank 4 and
+  rank 33, so the remaining gap was ordering, not recall.
+- `scripts/install.sh --check` passes on the tagged build and reports
   `embeddings available`.

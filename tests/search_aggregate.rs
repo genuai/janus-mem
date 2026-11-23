@@ -62,7 +62,11 @@ fn pair_with(mode: &str, extra: &str) -> tempfile::TempDir {
     fs::write(
         dir.path().join("janus.toml"),
         format!(
+            // The filter is off here: this file measures the aggregate factor
+            // over every retrieved document, and the shipped default would hide
+            // the row the case is about (2026-11-23).
             "index_dir = \".janus\"\ncorpus_id = \"aggregate\"\n\
+             [search]\nrequire_terms = \"off\"\n\
              [scoring]\naggregate = \"{mode}\"\n{extra}"
         ),
     )
@@ -82,7 +86,10 @@ fn reachable(mode: &str, extra: &str) -> tempfile::TempDir {
     fs::write(
         dir.path().join("janus.toml"),
         format!(
+            // The filter is off here for the same reason: the case needs both
+            // documents returned so the aggregate can reorder them.
             "index_dir = \".janus\"\ncorpus_id = \"reachable\"\n\
+             [search]\nrequire_terms = \"off\"\n\
              [scoring]\naggregate = \"{mode}\"\n{extra}"
         ),
     )
