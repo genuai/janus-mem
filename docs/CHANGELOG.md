@@ -7,6 +7,20 @@ the prior tag.
 
 Nothing yet.
 
+## 0.4.1 - 2026-11-23
+
+`status` names the binary's capability instead of borrowing the index's.
+
+### Fixed
+
+- `janus status` reports `embeddings.compiled` (does this build carry the
+  feature) and `embeddings.resolved_model` (what this process resolved) beside
+  the index's `model`. The human line names the binary first, then the index.
+  Before this, a lexical-only binary over an index that held vectors printed
+  `available: AllMiniLML6V2`: the index's model, presented as the process's
+  capability. That is the state that graded the first R3 embeddings run against
+  the wrong artifact.
+
 ## 0.4.0 - 2026-11-23
 
 The strict query becomes the default, because R3 §2.3 fixed the rule before the

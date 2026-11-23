@@ -155,6 +155,18 @@ fn case_9_4_a_hash_model_resolves_without_the_feature() {
     let report = common::json_ok(root, &["status", "--json"]);
     assert_eq!(report["embeddings"]["available"], json!(true));
     assert_eq!(report["embeddings"]["model"], json!("hash-64"));
+    // `compiled` is a fact about the binary, `model` about the index; hash
+    // embedding needs no feature, so `available` is true either way.
+    assert_eq!(
+        report["embeddings"]["compiled"],
+        json!(cfg!(feature = "embeddings")),
+        "the build's own capability is reported separately: {report}"
+    );
+    assert_eq!(
+        report["embeddings"]["resolved_model"],
+        json!("hash-64"),
+        "and so is the model this process resolved: {report}"
+    );
 
     // Case 9.4c: the generation keeps its vectors, and this process cannot
     // embed. The two facts disagree on purpose.

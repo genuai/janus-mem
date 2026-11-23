@@ -747,6 +747,9 @@ impl Engine {
             &self.config,
             self.writes.enabled(),
             self.embedder.is_some(),
+            self.embedder
+                .as_ref()
+                .map(|embedder| embedder.id().name.clone()),
             self.degraded.clone(),
             self.cache(),
         )
