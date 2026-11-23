@@ -65,6 +65,16 @@ impl Report {
 #[derive(Debug, Serialize)]
 struct Embeddings {
     available: bool,
+    /// Whether this build carries the `embeddings` feature at all.
+    ///
+    /// `available` can be true only when this is true, but the two are separate
+    /// facts: a binary without the feature over an index that has vectors used
+    /// to report `available: true` from the manifest and degrade every query
+    /// (2026-11-23).
+    compiled: bool,
+    /// The model this process resolved, when it resolved one. May differ from
+    /// `model`, which is the model the index was built with.
+    resolved_model: Option<String>,
     model: Option<String>,
     degraded: Option<String>,
 }
@@ -175,6 +185,7 @@ pub fn compute(
     config: &Config,
     writes_enabled: bool,
     available: bool,
+    resolved_model: Option<String>,
     degraded: Option<String>,
     cache: CacheStats,
 ) -> Result<Report, JanusError> {
@@ -196,6 +207,10 @@ pub fn compute(
         writes_enabled,
         embeddings: Embeddings {
             available,
+            // A constant of the build, not of the corpus, so it is read here
+            // rather than passed in.
+            compiled: cfg!(feature = "embeddings"),
+            resolved_model,
             // The three vector fields of a manifest are one fact, so an
             // `embedder` names the rows the generation holds.
             model: manifest
@@ -287,12 +302,26 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or("-").to_owned()
 }
 
-/// The one line that says whether this process can embed, and with what.
+/// The one line that says whether **this binary** can embed, and with what.
+///
+/// The index's embedder is a different fact and is named separately: a lexical
+/// build over an index that holds vectors reports the vectors it cannot load,
+/// and that is exactly the state that graded an R3 trial against the wrong
+/// artifact (2026-11-23).
 fn embedding_line(embeddings: &Value) -> String {
-    if embeddings["available"].as_bool() == Some(true) {
-        return format!("available: {}", text(&embeddings["model"]));
+    let model = text(&embeddings["model"]);
+    let index = if model == "-" {
+        String::new()
+    } else {
+        format!(" (index built with {model})")
+    };
+    if embeddings["compiled"].as_bool() != Some(true) {
+        return format!("unavailable: this binary has no embeddings feature{index}");
     }
-    format!("unavailable: {}", text(&embeddings["degraded"]))
+    if embeddings["available"].as_bool() == Some(true) {
+        return format!("available: {}{index}", text(&embeddings["resolved_model"]));
+    }
+    format!("unavailable: {}{index}", text(&embeddings["degraded"]))
 }
 
 /// The one line that says whether a generation exists, and whether it is fresh.
@@ -312,4 +341,69 @@ fn index_line(index: &Value) -> String {
         index["format_version"],
         text(&index["index_sha"]),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::embedding_line;
+    use serde_json::json;
+
+    #[test]
+    fn a_lexical_binary_names_itself_before_the_index() {
+        // The state that graded an R3 trial against the wrong artifact: the
+        // index holds vectors, this build cannot load one.
+        let line = embedding_line(&json!({
+            "compiled": false,
+            "available": false,
+            "degraded": "embeddings not compiled; lexical only",
+            "model": "AllMiniLML6V2",
+            "resolved_model": null
+        }));
+        assert_eq!(
+            line,
+            "unavailable: this binary has no embeddings feature (index built with AllMiniLML6V2)"
+        );
+    }
+
+    #[test]
+    fn an_embedded_binary_names_what_it_resolved_and_what_the_index_holds() {
+        let line = embedding_line(&json!({
+            "compiled": true,
+            "available": true,
+            "degraded": null,
+            "model": "bge-small-en-v1.5",
+            "resolved_model": "AllMiniLML6V2"
+        }));
+        assert_eq!(
+            line,
+            "available: AllMiniLML6V2 (index built with bge-small-en-v1.5)"
+        );
+    }
+
+    #[test]
+    fn a_missing_model_is_the_reason_and_the_index_still_gets_named() {
+        let line = embedding_line(&json!({
+            "compiled": true,
+            "available": false,
+            "degraded": "model not found",
+            "model": "AllMiniLML6V2",
+            "resolved_model": null
+        }));
+        assert_eq!(
+            line,
+            "unavailable: model not found (index built with AllMiniLML6V2)"
+        );
+    }
+
+    #[test]
+    fn a_corpus_without_an_index_says_so() {
+        let line = embedding_line(&json!({
+            "compiled": true,
+            "available": false,
+            "degraded": "no index",
+            "model": null,
+            "resolved_model": null
+        }));
+        assert_eq!(line, "unavailable: no index");
+    }
 }
