@@ -273,12 +273,16 @@ fn parse(text: &str) -> Config {
 }
 
 #[test]
-fn case_2_6_an_unknown_require_terms_warns_and_falls_back_to_off() {
+fn case_2_6_the_default_is_document_and_an_unknown_value_falls_back_to_off() {
+    // R3 §2.3's rule fired: the repository packet held 4/10 and 10/10 with the
+    // filter on, so the filter is the shipped default (2026-11-23).
     let defaults = parse("");
-    assert_eq!(defaults.search.require_terms, RequireTerms::Off);
+    assert_eq!(defaults.search.require_terms, RequireTerms::Document);
     assert_eq!(defaults.search.min_results, 3);
     assert!(defaults.warnings.is_empty(), "{:?}", defaults.warnings);
 
+    // A typo must never switch the filter on, so the fallback is `off` even
+    // though the default is now `document`.
     let config = parse("[search]\nrequire_terms = \"chunk\"\n");
     assert_eq!(config.search.require_terms, RequireTerms::Off);
     assert_eq!(

@@ -115,7 +115,10 @@ fn reproduction_vault(extra_config: &str) -> tempfile::TempDir {
     let root = dir.path();
     fs::write(
         root.join("janus.toml"),
-        format!("index_dir = \".janus\"\ncorpus_id = \"title-boost\"\n{extra_config}"),
+        format!(
+            "index_dir = \".janus\"\ncorpus_id = \"title-boost\"\n\
+             [search]\nrequire_terms = \"off\"\n{extra_config}"
+        ),
     )
     .expect("write config");
     write(root, PLAN, &plan_draft());

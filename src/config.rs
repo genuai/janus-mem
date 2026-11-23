@@ -796,7 +796,8 @@ pub struct ChunkingConfig {
 /// Query matching parameters (§7.2). Consumed at query time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchConfig {
-    /// Whether a result must hold every query term (§7.2, R3-2).
+    /// Whether a result must hold every query term (§7.2, R3-2). Defaults to
+    /// `document`; a key that names an unknown value falls back to `off`.
     pub require_terms: RequireTerms,
     /// The number of results the fill reaches for (§7.2, R3-2).
     pub min_results: usize,
@@ -806,9 +807,14 @@ pub struct SearchConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RequireTerms {
     /// Keep every document the ordinary ranking admits.
-    #[default]
     Off,
     /// Keep only a document whose own text holds every query term.
+    ///
+    /// The shipped default since 0.4.0. R3 §2.3 fixed the rule before the
+    /// numbers: the mode ships when the repository packet holds 4/10 at rank 1
+    /// and 9/10 in the top three with it on. It held 4/10 and 10/10, and the
+    /// blind judge read 20 of 22 against 17 without it.
+    #[default]
     Document,
 }
 
@@ -1546,7 +1552,9 @@ fn resolve_undated(
 /// Resolves `[search] require_terms`, warning on a mode it does not know.
 ///
 /// An unknown value is a typo, not a reason to refuse to start: warn once and
-/// keep `off`, which is the path every earlier release ran (R2b-2's shape).
+/// keep `off`, because a typo must never switch a filter on that the user did
+/// not ask for. An absent key takes the shipped default, `document` (R3-2,
+/// §2.3).
 fn resolve_require_terms(value: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> RequireTerms {
     match value {
         None => RequireTerms::default(),
@@ -1554,7 +1562,9 @@ fn resolve_require_terms(value: Option<&str>, warnings: &mut Vec<ConfigWarning>)
             warnings.push(ConfigWarning::UnknownRequireTerms {
                 value: raw.to_owned(),
             });
-            RequireTerms::default()
+            // The fallback is `off`, not the default: an unreadable value must
+            // not turn the filter on.
+            RequireTerms::Off
         }),
     }
 }

@@ -159,9 +159,11 @@ aggregate = "max"
 # keeps every document the ordinary ranking admits. A value other than those
 # two warns and falls back to `off`.
 #
-# This corpus measured 2/10 at rank 1 and 8/10 in the top three with
-# `document`, against the 4/10 and 9/10 bar. The shipped default is `off`; this
-# line keeps the measured dogfood behaviour on this corpus.
+# This corpus held 4/10 at rank 1 and 10/10 in the top three with `document`
+# on 2026-11-23, against a 4/10 and 9/10 bar, and the good questions read 20/22
+# with two blind readers against 17/22 with the filter off. `document` is the
+# shipped default since 0.4.0; the line is explicit because this corpus is the
+# one that decided it.
 require_terms = "document"
 # The fill threshold. A value of zero, a negative value or a non-number warns
 # and falls back to 3.

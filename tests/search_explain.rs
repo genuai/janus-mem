@@ -77,7 +77,10 @@ fn corpus() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir for the explain corpus");
     fs::write(
         dir.path().join("janus.toml"),
-        "index_dir = \".janus\"\ncorpus_id = \"explain\"\n",
+        // The filter is off: this file explains the scorer over every
+        // retrieved document, not which documents the filter keeps.
+        "index_dir = \".janus\"\ncorpus_id = \"explain\"\n\n\
+         [search]\nrequire_terms = \"off\"\n",
     )
     .expect("write the corpus config");
     write_document(dir.path(), "notes/long.md", &long_document());
