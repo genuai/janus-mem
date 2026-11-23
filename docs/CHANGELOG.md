@@ -5,6 +5,12 @@ the prior tag.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.0 - 2026-11-22
+
+The first batch graded against the binary a user installs. Tag `v0.3.0`.
+
 ### Fixed
 
 - An explicit `[embedding] model_dir` or `JANUS_MODEL_DIR` is authoritative. The
@@ -21,3 +27,13 @@ the prior tag.
   `embeddings.available: true`. `cargo install --path . --locked` alone builds a
   lexical-only binary, which is how the R3 trial was graded against the wrong
   artifact.
+
+### Measured
+
+- R3 re-measured with the embedded build on a stated corpus (2,704 documents,
+  35,766 chunks, `index_sha 2faca186…`, alpha 0.5, filter off): 22 questions,
+  two independent readers, top-1 13 of 22 and top-3 17 of 22, against 12 and 16
+  for the lexical build. The five misses are all retrieved between rank 4 and
+  rank 33, so the remaining gap is ordering, not recall.
+- `scripts/install.sh --check` passes on the tagged build, and reports
+  `embeddings available`.
