@@ -83,6 +83,7 @@ pub mod score;
 pub mod search;
 pub mod status;
 pub mod suggest;
+pub mod text;
 pub mod tokenize;
 pub mod vault;
 pub mod version;
