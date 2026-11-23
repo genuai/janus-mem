@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod facts;
 pub mod federate;
+mod stopwords;
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::time::Instant;
@@ -561,47 +562,77 @@ impl StrictDocs {
         terms: &[&str],
         matched: &MatchedTerms,
     ) -> Self {
-        // A bit is set only for a term the index holds. Comparing that count
-        // with the distinct query terms is what catches an unseen term, which
-        // no document can hold.
-        let mut indexed = BTreeSet::new();
-        for term in terms {
-            if let Some(id) = index.pool().lookup(term)
-                && index.terms().get(id.as_usize()).is_some()
-            {
-                indexed.insert(id);
+        // The requirement set is the query's content terms. Function words are
+        // ranked but not required: a question that says `when` must not demand
+        // `when` from the document that answers it (2026-11-22, v1 item 1).
+        let required: Vec<StringId> = {
+            let mut ids = BTreeSet::new();
+            for term in terms {
+                if stopwords::is_stopword(term) {
+                    continue;
+                }
+                let Some(id) = index.pool().lookup(term) else {
+                    // A content term the index never saw cannot be held by any
+                    // document, so nothing survives and the fill answers.
+                    return Self {
+                        holds: vec![false; documents],
+                    };
+                };
+                if index.terms().get(id.as_usize()).is_none() {
+                    return Self {
+                        holds: vec![false; documents],
+                    };
+                }
+                ids.insert(id);
             }
+            ids.into_iter().collect()
+        };
+
+        // A query of nothing but function words requires nothing, so every
+        // document survives in the ordinary order. The filter is a no-op rather
+        // than a filter that empties the answer.
+        if required.is_empty() {
+            return Self {
+                holds: vec![true; documents],
+            };
         }
-        let distinct: BTreeSet<&str> = terms.iter().copied().collect();
-        if matched.words == 0 || indexed.len() != distinct.len() {
+        if matched.words == 0 {
             return Self {
                 holds: vec![false; documents],
             };
         }
 
-        let mut masks = vec![0_u64; documents.saturating_mul(matched.words)];
-        for (chunk, meta) in snapshot.chunks.iter().enumerate() {
-            let Some(Some(doc)) = map.get(meta.doc as usize) else {
+        // Count the required terms each document holds, from the postings of
+        // those terms only. The scorer's per-chunk mask covers every query
+        // term, function words included, so counting set bits there would
+        // credit a document for `the`.
+        let mut held = vec![0_u16; documents];
+        let postings = index.postings();
+        for id in &required {
+            let Some(meta) = index.terms().get(id.as_usize()) else {
                 continue;
             };
-            let start = doc.saturating_mul(matched.words);
-            for (word, bits) in matched.of(chunk).iter().enumerate() {
-                if let Some(slot) = masks.get_mut(start.saturating_add(word)) {
-                    *slot |= bits;
+            let range = meta.postings.0 as usize..meta.postings.1 as usize;
+            let Some(entries) = postings.get(range) else {
+                continue;
+            };
+            let mut seen = vec![false; documents];
+            for entry in entries {
+                let Some(Some(doc)) = snapshot
+                    .chunks
+                    .get(entry.chunk as usize)
+                    .and_then(|chunk| map.get(chunk.doc as usize))
+                else {
+                    continue;
+                };
+                if !seen[*doc] {
+                    seen[*doc] = true;
+                    held[*doc] = held[*doc].saturating_add(1);
                 }
             }
         }
-        let required = indexed.len();
-        let holds = (0..documents)
-            .map(|doc| {
-                let start = doc.saturating_mul(matched.words);
-                masks
-                    .get(start..start.saturating_add(matched.words))
-                    .is_some_and(|words| {
-                        words.iter().map(|word| word.count_ones()).sum::<u32>() as usize == required
-                    })
-            })
-            .collect();
+        let total = u16::try_from(required.len()).unwrap_or(u16::MAX);
+        let holds = held.into_iter().map(|count| count >= total).collect();
         Self { holds }
     }
 

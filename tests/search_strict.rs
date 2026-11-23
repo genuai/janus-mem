@@ -326,3 +326,95 @@ fn case_2_7_a_min_results_below_one_warns_and_falls_back_to_three() {
         }]
     );
 }
+
+// ───────────────────── v1 item 1: function words ───────────────────────────
+
+/// A corpus where the answering document lacks a question's function word.
+///
+/// This is canary `C1` in miniature: the question says `when`, the document that
+/// answers holds every content word and no `when`. `other.md` holds `when` and
+/// `quorum` and none of the bans, so it is the competitor that used to win.
+fn function_word_corpus() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("janus.toml"),
+        "index_dir = \".janus\"\ncorpus_id = \"stopwords\"\n\n\
+         [search]\nrequire_terms = \"document\"\nmin_results = 3\n",
+    )
+    .expect("write config");
+    write_document(
+        dir.path(),
+        "notes/bans.md",
+        &document(
+            "Writing bans",
+            "The hard bans are em dashes and a list of words, and writing that names \
+             them without the function words a question happens to use.",
+        ),
+    );
+    write_document(
+        dir.path(),
+        "notes/other.md",
+        &document(
+            "Other",
+            "A note that mentions when and what and the and holds the word quorum, \
+             but none of the hard bans at all.",
+        ),
+    );
+    dir
+}
+
+/// The `explain.strict` mark of one path, when it is in the report.
+fn mark_of(report: &Value, path: &str) -> Option<String> {
+    report["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .find(|hit| hit["rel_path"] == path)
+        .and_then(|hit| strict_of(hit).map(str::to_owned))
+}
+
+#[test]
+fn case_v1_1_a_missing_function_word_does_not_drop_the_answering_document() {
+    let dir = function_word_corpus();
+    // Content terms: hard, ban, write. `bans.md` holds all three and no `when`.
+    let report = search(dir.path(), "what are the hard bans when writing", 10, true);
+    assert_eq!(
+        mark_of(&report, "notes/bans.md").as_deref(),
+        Some("kept"),
+        "the answering document was filtered out for a missing function word: {report}"
+    );
+}
+
+#[test]
+fn case_v1_2_a_missing_content_word_still_drops_the_document() {
+    let dir = function_word_corpus();
+    // `quorum` is in the index, in `other.md`, and not in `bans.md`.
+    let report = search(dir.path(), "the hard bans quorum writing", 10, true);
+    assert_ne!(
+        mark_of(&report, "notes/bans.md").as_deref(),
+        Some("kept"),
+        "a document missing a content word survived the filter: {report}"
+    );
+}
+
+#[test]
+fn case_v1_3_a_query_of_function_words_keeps_the_ordinary_order() {
+    let off = search(corpus("off", 3).path(), "what is the", 10, false);
+    let strict = search(corpus("document", 3).path(), "what is the", 10, false);
+    assert_eq!(
+        paths(&strict),
+        paths(&off),
+        "a function-word-only query must not filter anything"
+    );
+}
+
+#[test]
+fn case_v1_4_a_content_term_the_index_never_saw_leaves_the_fill() {
+    let dir = function_word_corpus();
+    let report = search(dir.path(), "orchiddelta the", 10, true);
+    let hits = report["results"].as_array().expect("results");
+    assert!(
+        !hits.is_empty() && hits.iter().all(|hit| strict_of(hit) == Some("fill")),
+        "an unseen content term must empty the strict set: {report}"
+    );
+}
