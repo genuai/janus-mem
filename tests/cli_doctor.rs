@@ -198,7 +198,7 @@ fn case_10_3_every_seeded_defect_gets_one_check() {
 
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(report["summary"]["errors"], 3, "{report}");
-    assert_eq!(report["summary"]["warnings"], 3, "{report}");
+    assert_eq!(report["summary"]["warnings"], 4, "{report}");
     assert_eq!(
         code_paths(&report),
         [
@@ -222,6 +222,10 @@ fn case_10_3_every_seeded_defect_gets_one_check() {
             (
                 "status_mismatch".to_owned(),
                 "bad/status-lies.md".to_owned()
+            ),
+            (
+                "successor_missing".to_owned(),
+                "bad/quiet-expiry.md".to_owned()
             ),
         ]
     );
@@ -410,4 +414,97 @@ fn index_stale_is_a_warning_after_an_edit() {
     assert_eq!(codes(&report), ["index_stale"], "{report}");
     assert_eq!(report["checks"][0]["severity"], "warning", "{report}");
     assert_eq!(tree(root), before, "doctor changed the vault");
+}
+
+// ─────────────────────────── successor_missing ─────────────────────────────
+
+/// A pair where the old document retires itself and nothing names a successor.
+fn terminal_without_successor() -> tempfile::TempDir {
+    vault(&[
+        (
+            "decisions/old.md",
+            "---\ntitle: Old\ntype: decision\nstatus: superseded\ndate: 2026-01-01\n---\n\nold rule.\n",
+        ),
+        (
+            "decisions/new.md",
+            "---\ntitle: New\ntype: decision\nstatus: active\ndate: 2026-02-01\n---\n\nnew rule.\n",
+        ),
+    ])
+}
+
+#[test]
+fn a_document_that_retires_itself_without_a_successor_is_reported() {
+    // `status: superseded` with nothing that names it leaves the graph no edge
+    // to gate, and a reader no way forward. A warning, never an error
+    // (2026-11-23).
+    let dir = terminal_without_successor();
+    let (_, report) = doctor(dir.path());
+
+    let check = find(&report, "successor_missing", "decisions/old.md");
+    assert_eq!(check["severity"], serde_json::json!("warning"), "{check}");
+    assert!(
+        check["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("no way forward")),
+        "{check}"
+    );
+    assert_eq!(
+        report["summary"]["errors"],
+        serde_json::json!(0),
+        "a missing reciprocal is not an error: {report}"
+    );
+    // `index_absent` is the other one: this vault was never indexed.
+    assert_eq!(
+        report["summary"]["warnings"],
+        serde_json::json!(2),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_forward_only_pair_is_silent() {
+    // M5-42: a `supersedes` line is complete on its own, so the five-link chain
+    // and this pair declare nothing on the retired side.
+    let dir = vault(&[
+        (
+            "decisions/old.md",
+            "---\ntitle: Old\ntype: decision\nstatus: superseded\ndate: 2026-01-01\n---\n\nold rule.\n",
+        ),
+        (
+            "decisions/new.md",
+            "---\ntitle: New\ntype: decision\nstatus: active\ndate: 2026-02-01\n\
+             supersedes: decisions/old.md\n---\n\nnew rule.\n",
+        ),
+    ]);
+    let (_, report) = doctor(dir.path());
+    assert!(
+        !codes(&report).contains(&"successor_missing".to_owned()),
+        "the successor names what it replaced: {report}"
+    );
+}
+
+#[test]
+fn a_pair_that_names_both_sides_is_silent() {
+    let dir = vault(&[
+        (
+            "decisions/old.md",
+            "---\ntitle: Old\ntype: decision\nstatus: superseded\ndate: 2026-01-01\n\
+             superseded_by: decisions/new.md\n---\n\nold rule.\n",
+        ),
+        (
+            "decisions/new.md",
+            "---\ntitle: New\ntype: decision\nstatus: active\ndate: 2026-02-01\n\
+             supersedes: decisions/old.md\n---\n\nnew rule.\n",
+        ),
+    ]);
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"successor_missing".to_owned()),
+        "both sides declare the edge: {report}"
+    );
+    assert!(
+        !codes(&report).contains(&"one_sided_supersession".to_owned()),
+        "and neither is one-sided: {report}"
+    );
 }

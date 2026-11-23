@@ -6,8 +6,8 @@
 //!   file, so `unknown_type`, `invalid_scope` and their siblings come from the
 //!   parsed document. `duplicate_identity` is a warning: an ambiguous key falls
 //!   through to `rel_path`, so it costs move continuity and never correctness
-//!   (M5-57), and `one_sided_supersession` compares the two declarations in the
-//!   walk.
+//!   (M5-57), and `one_sided_supersession` and `successor_missing` compare the
+//!   two declarations in the walk, one direction each.
 //! * **Graph checks** read the published generation. A link lives in the
 //!   snapshot, so cycles, dangling rows, inert edges and windows are resolved
 //!   from `Snapshot::edges`, `Snapshot::dangling_links` and the snapshot's own
@@ -256,6 +256,7 @@ fn scan_checks(documents: &[Document], config: &Config) -> Vec<Check> {
     }
     checks.extend(duplicate_checks(documents));
     checks.extend(one_sided_checks(documents, config));
+    checks.extend(successor_checks(documents, config));
     checks
 }
 
@@ -343,6 +344,61 @@ fn one_sided_checks(documents: &[Document], config: &Config) -> Vec<Check> {
                 ),
             ));
         }
+    }
+    checks
+}
+
+/// One warning per document that declares itself retired and names no successor.
+///
+/// A `supersedes` declaration is complete on its own (M5-42): the successor
+/// states what it replaced, the five-link chain stays silent, and the graph gates
+/// the predecessor from the successor's line. So the only asymmetry worth a check
+/// is the opposite one: a document whose own `status` says `superseded`, with no
+/// `superseded_by` and nothing anywhere that supersedes it. The graph has nothing
+/// to gate it with, and a reader who opens it finds no way forward
+/// (`docs/r4-breakdown.md` §1, layer 3). `janus supersede` writes both sides, so
+/// this finds the pairs a hand edit left empty (2026-11-23).
+///
+/// A `deprecated` status is not this case: it is retired on its own terms, with
+/// no successor to name.
+fn successor_checks(documents: &[Document], config: &Config) -> Vec<Check> {
+    let paths: BTreeMap<&str, &Document> = documents
+        .iter()
+        .map(|document| (document.rel_path.as_str(), document))
+        .collect();
+    let ids: BTreeMap<&str, &Document> = documents
+        .iter()
+        .filter_map(|document| document.frontmatter.id.as_deref().map(|id| (id, document)))
+        .collect();
+
+    // Every path that some document claims to supersede, resolved through the
+    // same lookup a link uses.
+    let mut replaced: BTreeSet<&str> = BTreeSet::new();
+    for successor in documents {
+        for target in &successor.frontmatter.supersedes {
+            if let Some(found) = lookup(target, &paths, &ids, &config.corpus_id) {
+                replaced.insert(found.rel_path.as_str());
+            }
+        }
+    }
+
+    let mut checks = Vec::new();
+    for document in documents {
+        if document.frontmatter.status.as_deref() != Some("superseded") {
+            continue;
+        }
+        if !document.frontmatter.superseded_by.is_empty()
+            || replaced.contains(document.rel_path.as_str())
+        {
+            continue;
+        }
+        checks.push(Check::new(
+            "successor_missing",
+            WARNING,
+            document.rel_path.clone(),
+            "",
+            "declares `status: superseded` and names no successor; nothing supersedes it either, so a reader has no way forward".to_owned(),
+        ));
     }
     checks
 }
