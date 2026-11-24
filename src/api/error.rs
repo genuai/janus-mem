@@ -105,6 +105,13 @@ impl ApiCode {
                 code: "write_disabled",
                 exit: 4,
             },
+            // The install path belongs to the product build. A binary that
+            // lost its path refuses to answer, and the cure is a rerun of
+            // scripts/install.sh (2026-11-24).
+            JanusError::BinaryReplaced { .. } => Self {
+                code: "binary_replaced",
+                exit: 4,
+            },
             JanusError::PathExists { .. } => Self {
                 code: "path_exists",
                 exit: 4,

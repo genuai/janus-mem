@@ -58,6 +58,7 @@
 #![warn(clippy::unwrap_used)]
 
 pub mod api;
+pub mod binary_owner;
 pub mod chunk;
 pub mod cli;
 pub mod clock;

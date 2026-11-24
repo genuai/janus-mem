@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 use janus_mem::api::{Call, Failure, Tool, Writes};
+use janus_mem::binary_owner::{self, Verdict};
 use janus_mem::cli::{Cli, Command, Progress};
 use janus_mem::clock::SystemClock;
 use janus_mem::config::{self, Config};
@@ -581,6 +582,19 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
             explain,
             json,
         } => {
+            // The default binary path is owned by scripts/install.sh. A bare
+            // `cargo install --path .` lands there with the default feature
+            // set and answers with silently degraded ranking (2026-11-24,
+            // third occurrence), so a binary that lost its path refuses to
+            // serve. The override is read here, at the edge.
+            let ignore_owner =
+                std::env::var_os("JANUS_IGNORE_BINARY_OWNER").is_some_and(|value| value == "1");
+            if !ignore_owner
+                && let Verdict::Replaced { path, installer } = binary_owner::self_verdict()
+            {
+                return Err(JanusError::BinaryReplaced { path, installer });
+            }
+
             // Parsed and expanded at the edge, so the answer already holds the
             // first day of a short form and the echo cannot disagree (§3.8).
             let as_of = as_of.as_deref().map(search::parse_as_of).transpose()?;
