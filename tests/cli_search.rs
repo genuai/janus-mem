@@ -1696,7 +1696,10 @@ fn case_8_5_as_of_admits_a_draft_and_does_not_decay() {
 }
 
 #[test]
-fn case_8_6_a_document_with_no_window_is_counted_and_excluded() {
+fn case_8_6_a_document_with_no_date_is_visible_at_every_date() {
+    // R4-2 (2026-11-24) reverses M5's rule. An undated document is doctrine,
+    // not an event: it holds at every date, so an `--as-of` query returns it.
+    // The status gate still applies, and a declared window still excludes it.
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("janus.toml"),
@@ -1708,15 +1711,30 @@ fn case_8_6_a_document_with_no_window_is_counted_and_excluded() {
         "---\ntitle: Cache undated\n---\n\ncache with no date\n",
     )
     .unwrap();
+    fs::write(
+        dir.path().join("windowed.md"),
+        "---\ntitle: Cache windowed\nvalid_from: 2020-01-01\nvalid_to: 2021-01-01\n---\n\n\
+         cache inside a declared window\n",
+    )
+    .unwrap();
     index(dir.path());
 
+    // A date before the windowed document opens: the undated one still answers.
     let report = search_json(dir.path(), &["cache", "--as-of", "2019-01-01"]);
-    assert!(result_paths(&report).is_empty(), "{report}");
+    assert_eq!(result_paths(&report), ["undated.md"], "{report}");
+    assert!(notes(&report).is_empty(), "{report}");
+
+    // A date inside the window: both are readable.
+    let inside = search_json(dir.path(), &["cache", "--as-of", "2020-06-01"]);
     assert_eq!(
-        notes(&report),
-        ["1 document(s) have no validity window"],
-        "{report}"
+        result_paths(&inside),
+        ["undated.md", "windowed.md"],
+        "{inside}"
     );
+
+    // A declared window still excludes a document outside it.
+    let after = search_json(dir.path(), &["cache", "--as-of", "2022-01-01"]);
+    assert_eq!(result_paths(&after), ["undated.md"], "{after}");
 }
 
 #[test]

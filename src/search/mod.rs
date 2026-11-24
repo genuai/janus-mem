@@ -478,15 +478,6 @@ pub(crate) fn rank(
             selection.hidden_window
         ));
     }
-    if selection.no_validity > 0 {
-        // `--as-of` alone: a document with no window is excluded, and the count
-        // says why. An out-of-window document is simply not in the answer, so
-        // it gets no line: the window is the query, not a gate over it.
-        notes.push(format!(
-            "{} document(s) have no validity window",
-            selection.no_validity
-        ));
-    }
     let decay_on = score::policy(scoring_intent, options.include_superseded).decay;
     if decay_on
         && config.decay.undated == UndatedDecay::Median
@@ -1199,8 +1190,6 @@ pub(crate) enum Verdict {
     HiddenStatus,
     /// A window that does not contain the query's date.
     HiddenWindow,
-    /// `--as-of`: the document has no validity window at all.
-    NoValidity,
 }
 
 /// Type, tag, scope, status and time: eligibility, never a weight (§3.1 step 3).
@@ -1265,13 +1254,18 @@ impl Filter {
             }
             TimeGate::AsOf(date) => {
                 let window = self.window(row.id);
-                if window.valid_from.is_none() {
-                    Verdict::NoValidity
+                if window.valid_from.is_none() && window.valid_to.is_none() {
+                    // No date and no declared window: doctrine, not an event.
+                    // It holds at every date, and the status gate has already
+                    // decided whether it may be read at all (R4-2, 2026-11-24).
+                    // Before this, `--as-of` dropped it, and eleven of twelve
+                    // owner questions carry a date.
+                    Verdict::Include
                 } else if window.contains(date) {
                     Verdict::Include
                 } else {
-                    // The window is the query, so an out-of-window document is
-                    // filtered, not hidden: it gets no note (§3.8).
+                    // A declared window is the query, so an out-of-window
+                    // document is filtered, not hidden: it gets no note (§3.8).
                     Verdict::Filtered
                 }
             }
@@ -1308,8 +1302,6 @@ pub(crate) struct Selection {
     pub(crate) hidden_status: usize,
     /// Documents whose window does not contain the query's date.
     pub(crate) hidden_window: usize,
-    /// `--as-of`: documents with no validity window at all.
-    pub(crate) no_validity: usize,
 }
 
 /// Applies `filter` to every row, counting the reasons it dropped one.
@@ -1319,7 +1311,6 @@ pub(crate) fn select(rows: &[DocRow], filter: &Filter) -> Selection {
         map: vec![None; rows.len()],
         hidden_status: 0,
         hidden_window: 0,
-        no_validity: 0,
     };
     for (index, row) in rows.iter().enumerate() {
         match filter.evaluate(row) {
@@ -1329,7 +1320,6 @@ pub(crate) fn select(rows: &[DocRow], filter: &Filter) -> Selection {
             }
             Verdict::HiddenStatus => out.hidden_status += 1,
             Verdict::HiddenWindow => out.hidden_window += 1,
-            Verdict::NoValidity => out.no_validity += 1,
             Verdict::Filtered => {}
         }
     }
