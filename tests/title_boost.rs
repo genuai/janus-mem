@@ -205,17 +205,18 @@ fn the_boost_is_the_documented_literal() {
     let index = built_index(vault.path());
     let tokenizer = Tokenizer::new();
     let tokens = tokenizer.tokenize(QUERY);
-    let terms: Vec<&str> = tokens.iter().collect();
+    // `Q` is the query's content terms: function words are ranked out of the
+    // query (R4-2, 2026-11-24), so `what`, `is` and `our` are not in the sum.
+    // `THE QUERY` is "what is our mint ledger": one content term.
+    let terms: Vec<&str> = tokens
+        .iter()
+        .filter(|term| *term == "mint" || *term == "ledger")
+        .collect();
+    assert_eq!(terms, ["mint", "ledger"], "the query has two content terms");
 
-    // The five df counts from the module comment, over 38 chunks.
+    // The df counts from the module comment, over 38 chunks.
     assert_eq!(index.len(), 38, "the corpus has 38 chunks");
-    for (term, df) in [
-        ("what", 30),
-        ("is", 30),
-        ("our", 30),
-        ("mint", 18),
-        ("ledger", 30),
-    ] {
+    for (term, df) in [("what", 30), ("mint", 18), ("ledger", 30)] {
         let id = index.pool().lookup(term).expect("term is in the index");
         assert_eq!(index.terms()[id.as_usize()].df, df, "df of {term}");
     }
@@ -231,11 +232,13 @@ fn the_boost_is_the_documented_literal() {
 
     assert!((term_idf(&index, "what") - 0.245_834_962_516_280_56).abs() < 1e-12);
     assert!((term_idf(&index, "mint") - 0.745_790_914_045_367_2).abs() < 1e-12);
-    assert!((total - 1.729_130_764_110_489_4).abs() < 1e-12);
+    // idf(mint) + idf(ledger), both df 18 and 30 over 38 chunks; the title
+    // "Mint plan draft" holds one of the two, so coverage is not 1.
+    assert!((total - 0.991_625_876_561_647_8).abs() < 1e-12);
     assert!((matched - 0.745_790_914_045_367_2).abs() < 1e-12);
-    assert!((coverage - 0.431_309_724_819_465_4).abs() < 1e-12);
-    assert!((boost - 1.431_309_724_819_465_5).abs() < 1e-12);
-    assert!(boost < 1.5, "the literal must not saturate: {boost}");
+    assert!((coverage - 0.752_089_000_169_412_7).abs() < 1e-12);
+    assert!((boost - 1.752_089_000_169_412_7).abs() < 1e-12);
+    assert!(boost < 2.0, "the literal must not saturate: {boost}");
 
     // The report carries the same number, on the plan only: the notes' titles
     // hold no query term.
@@ -255,10 +258,12 @@ fn a_zero_weight_reproduces_the_unboosted_ranking() {
     let ranked = ranked(vault.path(), QUERY);
 
     let position = ranked.iter().position(|path| path == PLAN);
+    // Without the boost the plan is first, because the query now scores its two
+    // content terms only: the ten mentions were winning on function words.
     assert_eq!(
         position,
-        Some(10),
-        "with w = 0 the plan stays 11th, behind the ten mentions: {ranked:?}"
+        Some(0),
+        "with w = 0 the plan leads, not trails: {ranked:?}"
     );
     for (path, hit) in hits(vault.path(), QUERY) {
         assert_eq!(hit.breakdown.title_boost, 1.0, "{path} is boosted: {hit:?}");

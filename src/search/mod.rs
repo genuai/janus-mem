@@ -338,7 +338,25 @@ pub(crate) fn rank(
     let tokenizer = Tokenizer::new();
     let query_tokens = tokenizer.tokenize(&options.query);
     let query_terms: Vec<&str> = query_tokens.iter().collect();
-    let indexed = indexed_terms(&prepared.index, &query_terms);
+    // Function words are ranked out of the query, not only out of the strict
+    // filter's requirement set (R4-2 candidate 2, 2026-11-24). A question asked
+    // in ordinary words carries six or seven of them, they add little to the
+    // sum and a lot to `s_ref`, and the normalised relevance then compresses
+    // into a band where a document containing the answer ranks below one that
+    // repeats the topic. A query of nothing but function words keeps them all,
+    // so a one-word question still scores.
+    let mut scoring: Vec<&str> = query_terms
+        .iter()
+        .copied()
+        .filter(|term| !stopwords::is_stopword(term))
+        .collect();
+    // A content term the index has never seen leaves nothing to score, and the
+    // fill needs candidates. Fall back to the whole question so the ordinary
+    // ranking answers, exactly as it did before this rule.
+    if scoring.is_empty() || indexed_terms(&prepared.index, &scoring).is_empty() {
+        scoring = query_terms.clone();
+    }
+    let indexed = indexed_terms(&prepared.index, &scoring);
     // With `--explain` the scorer also returns the terms each chunk matched, so
     // coordination is a property of the scorer's own pass and nothing is
     // re-walked. Without it the mask is empty and costs no allocation. A mode
@@ -347,7 +365,7 @@ pub(crate) fn rank(
     let aggregate = config.scoring.aggregate;
     let strict = config.search.require_terms == RequireTerms::Document;
     let collect = options.explain || aggregate != Aggregate::Max || strict;
-    let (scores, reference, matched) = prepared.index.score_query_matched(&query_terms, collect);
+    let (scores, reference, matched) = prepared.index.score_query_matched(&scoring, collect);
     let mut evidence: Option<Vec<DocEvidence>> = collect.then(|| {
         (0..docs.len())
             .map(|_| DocEvidence::new(indexed.len(), matched.words))
