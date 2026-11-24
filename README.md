@@ -1,11 +1,14 @@
-# janus-mem — point-in-time answers from your Markdown notes
+# janus-mem: local memory and time-aware search for AI agents
 
-Your notes and decisions live in Markdown. Over time two files disagree, and nothing tells
-you which one still holds. An agent reads the older one and quotes it back to you.
+Your notes and decisions live in Markdown. Over time two files disagree, and nothing tells you
+which one still holds. An agent reads the older one and quotes it back to you.
 
-janus-mem answers with the document that is still true today. It can also answer with the
-one that was true on a date you name. It is one binary that reads a folder of Markdown.
-It runs local-first: your files stay in git, and nothing leaves your machine.
+janus-mem is a local memory engine for that folder. One Rust binary indexes your Markdown and
+answers with the document that is still true today, or the one that was true on a date you name.
+Every answer names the document it came from, so an agent can cite it.
+Your files stay in git, and nothing leaves your machine.
+
+> [VIDEO: google drive link pending] A 30-second intro: the problem, the answer, the local promise.
 
 ## Do you have this problem?
 
@@ -14,8 +17,8 @@ It runs local-first: your files stay in git, and nothing leaves your machine.
 - You cannot answer "what did we believe in June?" without reading everything.
 - Your notes are longer than your memory of them.
 
-If two or more are true, the missing piece is time. Your vault records what you wrote. It
-does not record what replaced what.
+If two or more are true, the missing piece is time. Your vault records what you wrote, but
+nothing records what replaced what.
 
 ## What it does
 
@@ -26,56 +29,56 @@ does not record what replaced what.
 | Which decision replaced this one? | the whole chain, oldest to newest, and its ending state |
 | What is wrong with my vault? | broken links, cycles, and empty date windows, as one list |
 
-It reads Markdown you already wrote. You add no database, no server, and no schema
-migration.
+It reads the Markdown you already wrote, and the whole install is one binary and one folder.
+It ranks by authority as well as similarity. A decision outranks a journal musing on the same
+topic. A document that was superseded is gated out of current answers, and its successor takes
+its place.
 
-## Try it in five minutes
+## Proof, measured
+
+| test | result |
+|---|---|
+| 22-question blind judge, two independent readers | 16 of 22 top-3 on the lexical build, 20 of 22 with local embeddings and the strict query. The two misses are facts no single document states. |
+| 5 canary questions, the regression set | 5 of 5 on every configuration tested |
+| a superseded document served as current, 12-question controlled run | 0 of 12 |
+| the document that holds the answer in the top 30, same run | 3 of 12. That is the gap being fixed next |
+| p50 query latency on a 2,725-document vault | 190 ms lexical, 308 ms with embeddings, fully offline |
+
+The controlled run is the 2026-11-24 R4 experiment. Twelve current-decision questions, written
+by the vault's owner. Each question went to a fresh agent with no memory of the vault, and its
+only channel was janus. The same model answered the same twelve with no tools as the control.
+It never stated the key fact, so every question really needed the vault.
+
+The supersession gate held on all twelve. No agent read a document that had been retired.
+The reach did not hold. Ten of the twelve contexts never reached the document that holds the
+answer.
+In the sharpest miss, a document that contains the question's own sentence verbatim ranked
+72 of 500, behind documents that only share its common words. That miss is the layer the next
+release works on, and the misses are printed with the hits.
+
+The judge harness ships in the repository (`scripts/judge.sh`), and every number records its
+method beside it.
+
+## Try it in three lines
 
 ```bash
-git clone https://github.com/genuai/janus-mem
-cd janus-mem
+git clone https://github.com/genuai/janus-mem && cd janus-mem
 cargo build --release
-
-export JANUS="$PWD/target/release/janus"
-export VAULT="$HOME/notes"
+./target/release/janus --vault ~/notes init && ./target/release/janus --vault ~/notes index && ./target/release/janus --vault ~/notes search "cache strategy"
 ```
 
-```bash
-"$JANUS" --vault "$VAULT" init
-"$JANUS" --vault "$VAULT" index
-"$JANUS" --vault "$VAULT" search "your question here"
-"$JANUS" --vault "$VAULT" doctor
-```
+The default build has no model and needs no network. To try it without touching your notes,
+copy the folder first and point `--vault` at the copy.
 
-`init` writes two things into the folder: `janus.toml` and `.janus/`. Both are safe to
-delete. To try it without touching your notes, copy the folder first and pass the copy.
+## Use it from an agent
 
-The default build has no model and needs no network. It is a full lexical engine.
-
-## What each command answers
-
-```bash
-janus --vault "$VAULT" search "cache strategy"
-janus --vault "$VAULT" search "cache strategy" --as-of 2025-06-30
-janus --vault "$VAULT" lineage decisions/2024-11-02-postgres-cache.md
-janus --vault "$VAULT" doctor
-janus --vault "$VAULT" moves --since 2026-01-01
-janus --vault "$VAULT" ids decisions/2024-11-02-postgres-cache.md
-janus --vault "$VAULT" facts
-janus --vault "$VAULT" scan
-```
-
-Every report command takes `--json`, and every report carries `"api": 1`. Reads refresh a
-stale index by themselves and print one `refresh:` line to stderr. They never edit your
-Markdown. Every command takes `--vault <path>` or `JANUS_VAULT`; read commands also find
-the corpus by walking up from the current directory.
-
-## Connect an agent over MCP
-
-janus-mem speaks the Model Context Protocol on stdio. The server offers five read tools:
+janus speaks the Model Context Protocol on stdio. The server offers five read tools:
 `search`, `get_lineage`, `get_authoritative_facts`, `read_document` and `janus_status`, and
-the four write tools when you start it with `--allow-write`. Register it once in your
-controller:
+four write tools when you start it with `--allow-write`.
+
+For retrieval-augmented generation, janus is the retrieval half: the model brings the
+reasoning, and janus brings the document that is still true, named by path. Register it once
+in your controller:
 
 ```json
 { "mcpServers": { "janus-mem": {
@@ -83,12 +86,13 @@ controller:
     "args": ["mcp", "--vault", "/Users/me/vault"] } } }
 ```
 
-[docs/mcp-clients.md](docs/mcp-clients.md) shows where the block goes in Claude Desktop
-and in Hermes, and what the agent can then do.
+[docs/mcp-clients.md](docs/mcp-clients.md) shows where the block goes in Claude Desktop and
+in Hermes. A write is the one operation that changes a file, and it needs the etag of a read
+you made: a stale etag is refused, and the file keeps its bytes.
 
-## The part that makes it useful: dates and links
+## How it works
 
-janus reads what you wrote. It does not invent metadata. Three keys do most of the work:
+Three frontmatter keys do most of the work:
 
 ```yaml
 ---
@@ -100,120 +104,37 @@ supersedes: decisions/2024-11-02-postgres-cache.md
 ---
 ```
 
-- **`date`** turns on decay, valid-time windows and `--as-of`. A date can also come from a
-  file name (`2025-03-01-plan.md`, `2025-03-plan.md`, `2026-q4-plan.md`) or from the deepest
-  folder name. A file's modification time is never a date.
-- **`type`** and **`status`** set authority. A decision outranks a journal. Without them,
-  every document weighs the same.
-- **`supersedes`** builds the supersession chain. One line connects a new decision to the
-  one it replaces.
+- `date` turns on decay, valid-time windows and `--as-of`. It can also come from a file name
+  or the deepest folder name. A file's modification time is never a date. A document with no
+  date and no declared window holds at every date, so it answers both current and historical
+  questions.
+- `type` and `status` set authority. A decision outranks a journal.
+- `supersedes` builds the chain that `lineage` renders, oldest to newest.
 
-Check your own vault before you judge the tool:
+- One Rust binary, with nothing to run beside it.
+- Identity follows the document, not the path. A rename keeps its id, so a link still points
+  at the right document.
+- Reads fail open, and they keep the index fresh: a read that finds the corpus changed
+  refreshes itself and says so on stderr.
+- A workspace groups several corpora. The primary corpus answers by default, and an archived
+  corpus answers only when you ask for it with `--corpus all`.
+- The vault is the source of truth. `.janus/` is a cache you can delete at any time.
 
-```bash
-janus --vault "$VAULT" scan --json | jq '[.docs[] | select(.date)] | length'
-janus --vault "$VAULT" doctor
-```
+## Local and private
 
-Most vaults have far fewer dates than their owners expect. A vault with no dates still
-searches well. Its answers are flat, and `--as-of` has little to say. Dates and links are
-the difference between a search engine and a knowledge engine.
-
-## Write one key safely
-
-janus can change frontmatter keys and leave every other byte alone.
-
-```bash
-ETAG=$("$JANUS" --vault "$VAULT" read notes/adr-0007.md --json | jq -r .content_hash)
-"$JANUS" --vault "$VAULT" set notes/adr-0007.md --expect-hash "$ETAG" --key status=superseded
-```
-
-**A write needs the etag.** `read` returns a `content_hash`. Pass it as `--expect-hash`. If
-the file changed after your read, the write answers `conflict` and writes nothing. Add
-`--dry-run` to see the receipt without touching the file.
-
-**A server needs a flag.** `janus mcp` and `janus rpc` serve the four write tools only when
-you start them with `--allow-write`. A typed command is the consent, so `set`, `write`,
-`supersede` and `promote` need no flag.
-
-**What it refuses.** A value it cannot replace without guessing: a block sequence, a flow
-mapping, a multi-line scalar, an anchor, an alias, or a key that appears twice. Also a key
-outside `[A-Za-z0-9][A-Za-z0-9._-]*`, and a document with no frontmatter block. A refusal
-names the key and the reason, and the file keeps its bytes.
-
-**What a receipt tells you.** The keys that changed, the keys it added, the hash before and
-after, and the byte count. The `new_hash` is the `--expect-hash` of your next write.
-`--json` prints the same receipt as one object.
-
-`write` replaces a whole file. `supersede` retires one document and records its successor in
-one call. `promote` links a document that lives in another corpus.
+It runs on the machine your notes live on, and the default build makes no network call.
+The index sits in `.janus/` beside your vault and rebuilds from it, so your notes never
+leave the machine. Embeddings are opt-in: build with `--features embeddings` to point at a
+local `all-MiniLM-L6-v2` model, and the tool searches lexically without one.
 
 ## What it does not do yet
 
-- **No deletes, no version bumps.** A write changes a value. Removing a key, and changing a
+- No deletes, no version bumps. A write changes a value. Removing a key, and bumping a
   document's `doc_version`, are not in this release.
-- **macOS and Linux.** Windows builds, but is not tested.
-- **Speed is not the selling point.** Expect about a second per query on a few thousand
-  documents. This is a known gap, and it is on the M8 list.
-
-## How it works
-
-- One Rust binary. No Postgres, no graph database, no background model calls.
-- It is a temporal knowledge engine: time is part of every document, not a tag you add
-  later.
-- The vault is the source of truth. `.janus/` is a cache that you can delete at any time.
-- Identity follows the document, not the path. A rename keeps its id, so a link still
-  points at the right document.
-- Nothing is guessed. An unknown type keeps its name. A missing date stays missing.
-- Reads fail open. A malformed frontmatter block becomes a note, not a failed command.
-
-## Details
-
-**The date ladder.** A document's date comes from the first source that answers:
-
-1. a frontmatter date key,
-2. a date prefix in the file name,
-3. a date in the deepest folder name.
-
-The prefix is `YYYY-MM-DD`, `YYYY-MM`, `YYYY` or a quarter such as `2026-q4`.
-Years run from 1970 to 2099, and the prefix must be a whole token. `2026-08-22_notes.md` is
-a date; `2026-08-22x.md` is not. Every result reports `date_source` with the rung that
-answered.
-
-**Index freshness.** The index records a digest of the corpus it was built from. A read
-walks the tree once and compares the digest. That sees an added, removed, renamed or edited
-file. It does not see a content change that keeps the path, the size and the modification
-time. `janus index --rebuild` recovers that case.
-
-**Chunks.** Each body splits at headings into sections with byte spans. A chunk id is a
-hash of its heading path and its normalised text. Editing frontmatter or renaming a file
-re-keys nothing.
-
-**Embeddings, opt-in.** The semantic half of hybrid search sits behind the non-default
-`embeddings` feature, because it pulls ONNX Runtime through `fastembed`:
-
-```bash
-cargo build --release --features embeddings
-```
-
-`janus` never downloads a model. Put an `all-MiniLM-L6-v2` ONNX export in one directory and
-point `[embedding] model_dir` at it, or set `JANUS_MODEL_DIR`. Without those files the tool
-says so and searches lexically. Embedding is never required for correctness.
-
-**Hybrid scoring.** `relevance = α · semantic + (1 − α) · lexical`, with α from
-`[embedding] alpha`, default 0.5. Authority, the status gate and time decay apply on top.
-`--no-embeddings` turns the semantic half off for one query and says so in `degraded`.
-
-## Documentation
-
-- [SPEC.md](SPEC.md) — the specification: domain model, temporal rules, scoring, interfaces,
-  milestones.
-- [docs/m5-breakdown.md](docs/m5-breakdown.md) — the temporal graph: identity, links,
-  windows, and every decision behind them.
-- [docs/m4-breakdown.md](docs/m4-breakdown.md), [docs/m3-breakdown.md](docs/m3-breakdown.md),
-  [docs/m2-breakdown.md](docs/m2-breakdown.md), [docs/m1-breakdown.md](docs/m1-breakdown.md) —
-  the earlier phase plans and the decisions taken while building them.
-- [docs/ideas.md](docs/ideas.md) — parked ideas. Not plans, not decisions.
+- macOS and Linux. Windows builds, but is not tested.
+- Speed is not the selling point. Expect about a third of a second per query on a few
+  thousand documents. A resident process that answers in single-digit milliseconds is the
+  M8 target.
 
 ## Building and testing
 
@@ -224,6 +145,15 @@ cargo test --all-targets
 cargo doc --no-deps
 scripts/eval.sh
 ```
+
+## Documentation
+
+- [SPEC.md](SPEC.md): the domain model, temporal rules, scoring, interfaces and milestones.
+- [docs/mcp-clients.md](docs/mcp-clients.md): connect Claude Desktop, Hermes or any MCP
+  client, and what an agent can then do.
+- [docs/m5-breakdown.md](docs/m5-breakdown.md): the temporal graph: identity, links,
+  windows, and every decision behind them.
+- [docs/](docs/): the phase plans and the decisions taken while building each milestone.
 
 ## License
 
