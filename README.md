@@ -148,6 +148,11 @@ scripts/eval.sh
 
 ## Documentation
 
+- [docs/getting-started.md](docs/getting-started.md): install, first index, first query,
+  and connecting an agent.
+- [docs/philosophy.md](docs/philosophy.md): why janus-mem is built this way.
+- [docs/architecture.md](docs/architecture.md): the walk, the index, and the score, end to end.
+- [docs/runtime.md](docs/runtime.md): what happens on a query, the index lifecycle, and freshness.
 - [SPEC.md](SPEC.md): the domain model, temporal rules, scoring, interfaces and milestones.
 - [docs/mcp-clients.md](docs/mcp-clients.md): connect Claude Desktop, Hermes or any MCP
   client, and what an agent can then do.
