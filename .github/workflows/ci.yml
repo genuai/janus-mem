@@ -1,10 +1,12 @@
 name: ci
 on:
-  push:
-  # Any PR base, not just main: a stacked PR is measured against its own base by
-  # the pr-size job, which fetches origin/<base_ref>. Heavy jobs stay on push so
-  # the run is not duplicated.
+  # Owner decision 11-24: the free-plan Actions budget is exhausted and there is
+  # no upgrade. CI runs only on PR creation and commit updates. Direct pushes
+  # no longer run CI; the release path is covered by release.yml on tag push.
+  # `closed`, `reopened` and `ready_for_review` are excluded: none carries new
+  # code, and each would burn minutes on a stale build.
   pull_request:
+    types: [opened, synchronize]
 
 jobs:
   changes:
@@ -28,7 +30,7 @@ jobs:
 
   test:
     needs: changes
-    if: ${{ github.event_name == 'push' && needs.changes.outputs.rust == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +52,7 @@ jobs:
   # human reading this log, recorded in the PR that changes the ranking.
   eval:
     needs: changes
-    if: ${{ github.event_name == 'push' && needs.changes.outputs.rust == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -63,7 +65,7 @@ jobs:
   # soft check - windows is not supported right now
   windows-compile:
     needs: changes
-    if: ${{ github.event_name == 'push' && needs.changes.outputs.rust == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true' }}
     runs-on: windows-latest
     continue-on-error: true
     steps:
@@ -81,7 +83,7 @@ jobs:
   # P5's acceptance step, run by hand against a real model directory.
   embeddings:
     needs: changes
-    if: ${{ github.event_name == 'push' && needs.changes.outputs.rust == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
