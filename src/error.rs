@@ -241,6 +241,22 @@ pub enum JanusError {
         corpus: String,
     },
 
+    /// The running binary is not the one `scripts/install.sh` installed at
+    /// this path, so it is not the product build. A bare `cargo install
+    /// --path .` writes the default feature set onto that path, and its
+    /// answers are silently degraded; a replaced owner refuses to serve
+    /// (2026-11-24, third occurrence). Recovery is a rerun of the script, or
+    /// the override in the message for a build the caller accepts.
+    #[error(
+        "the binary at {path} replaced the one {installer} installed; run scripts/install.sh, or set JANUS_IGNORE_BINARY_OWNER=1 to accept this build"
+    )]
+    BinaryReplaced {
+        /// The path whose owner record did not match.
+        path: PathBuf,
+        /// The installer named in the record.
+        installer: String,
+    },
+
     /// The bytes on disk are not the bytes the caller saw, so the write would
     /// erase another writer's change (§9.4, M7-12). Both hashes are reported, so
     /// the caller can re-read and retry. Exit 3.
@@ -408,6 +424,7 @@ impl JanusError {
             | Self::PathEscape { .. }
             | Self::WriteDisabled { .. }
             | Self::ReadOnlyCorpus { .. }
+            | Self::BinaryReplaced { .. }
             | Self::UnsupportedPatch { .. }
             | Self::InvalidValue { .. }
             | Self::SupersessionCycle { .. }

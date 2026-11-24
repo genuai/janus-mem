@@ -37,6 +37,18 @@ while [[ $# -gt 0 ]]; do
 done
 
 janus="$bin/janus"
+record="$bin/.janus-binary-owner"
+
+# The digest of a file, or failure when no sha256 tool exists.
+digest_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    return 1
+  fi
+}
 
 if [[ $mode == install ]]; then
   echo "install: cargo install --path . --locked --features embeddings"
@@ -45,6 +57,30 @@ fi
 
 [[ -x $janus ]] || { echo "install: no binary at $janus" >&2; exit 1; }
 echo "install: $("$janus" --version 2>/dev/null || echo 'version failed')"
+
+if [[ $mode == install ]]; then
+  # Claim the path. The record lets a later binary at $janus prove it is the
+  # one this script installed (src/binary_owner.rs). A bare `cargo install
+  # --path .` overwrites the binary but leaves the record, and `janus search`
+  # then refuses instead of silently degrading.
+  if digest=$(digest_of "$janus"); then
+    printf '{"installer":"scripts/install.sh","sha256":"%s","version":"%s"}\n' \
+      "$digest" "$("$janus" --version 2>/dev/null || echo unknown)" > "$record"
+  else
+    echo "install: no sha256 tool found; the install path stays unowned" >&2
+  fi
+fi
+
+if [[ $mode == check && -f $record ]]; then
+  disk=$(digest_of "$janus" || true)
+  recorded=$(sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p' "$record" | head -1)
+  if [[ -n $recorded && $recorded != "$disk" ]]; then
+    echo "install: the binary at $janus does not match its owner record" >&2
+    echo "       run scripts/install.sh to restore the product build" >&2
+    exit 1
+  fi
+  echo "install: owner record matches the binary on disk"
+fi
 
 # A corpus is needed to resolve the embedder. The fixture vault carries
 # `model = "hash-64"`, so read the status of a throwaway corpus whose config

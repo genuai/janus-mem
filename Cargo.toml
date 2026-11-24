@@ -54,6 +54,10 @@ tempfile = "3.27.0"
 # toolchain, so the Windows cross-check still builds; about 300 lines of
 # table-driven rules we do not write or fuzz ourselves.
 rust-stemmers = "1.2.0"
+# The install-path owner check (`src/binary_owner.rs`) re-hashes the running
+# binary with the sha256 that `scripts/install.sh` records. Pure Rust, so the
+# Windows cross-check still builds.
+sha2 = "0.10.9"
 
 # The ONNX sentence-transformer of SPEC §7.2 behind the non-default `embeddings`
 # feature. Optional because `fastembed` pulls `ort`, which fetches a prebuilt
