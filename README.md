@@ -8,7 +8,55 @@ answers with the document that is still true today, or the one that was true on 
 Every answer names the document it came from, so an agent can cite it.
 Your files stay in git, and nothing leaves your machine.
 
-> [VIDEO: google drive link pending] A 30-second intro: the problem, the answer, the local promise.
+> [VIDEO: google drive link pending] A 38-second intro: the problem, the answer, the local promise.
+
+## The supersession, in two notes
+
+The launch story from the video, run for real. A vault holds two notes: the old plan is
+retired, the newer note supersedes it.
+
+```markdown
+old-launch.md
+---
+title: Launch plan
+date: 2026-11-01
+type: plan
+status: superseded
+superseded_by: new-launch.md
+---
+We launch the product on Tuesday. The marketing page, the pricing page and the onboarding tour
+are all built for a Tuesday launch.
+```
+
+```markdown
+new-launch.md
+---
+title: Launch moved to Friday
+date: 2026-11-20
+type: decision
+status: active
+supersedes: old-launch.md
+---
+We moved the product launch to Friday. The Tuesday plan is retired; everything downstream
+(announce, onboarding, support hours) now follows the Friday date.
+```
+
+Ask for the current launch date:
+
+```console
+$ janus search "when do we launch"
+corpus:  /Users/me/janus-readme-video/demo-vault
+query:   "when do we launch"  intent = current  limit = 10
+
+score   authority  status  date        path
+1.6509  1.50       active  2026-11-20  new-launch.md
+
+1 result(s)
+note: 1 document(s) hidden by the status gate; use --intent history or --include-superseded
+```
+
+One result: the current note, with its date. The retired note stays out of the answer;
+`--intent history` brings it back on request.
 
 ## Do you have this problem?
 
