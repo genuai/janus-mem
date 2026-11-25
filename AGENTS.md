@@ -178,7 +178,8 @@ decisions:
 This repository is public. A real email address, a credential, a harness path or identifier, an
 absolute home directory, or content copied from a private corpus never goes in: not into a file, a
 commit message, a pull request, an issue, or a reply. Cite a path and a count, never the content.
-The author identity is pinned to a GitHub `noreply` address.
+The author identity is pinned: `genuai <genuai@users.noreply.github.com>`, and the
+identity gate allows exactly that address plus the GitHub merge-bot address
 
 ## Writing for readers
 
@@ -211,7 +212,8 @@ retired; nobody read them. Long-lived, project-level decisions belong in
   `refactor:`, `test:`.
 - The body explains *why*, names the SPEC section or decision ID, and states what
   is deliberately *not* included.
-- Commit email must stay the noreply address; it is pinned in local git config.
+- Commit email must stay the pinned address (the project noreply); it is pinned in
+  local git config, and the identity gate enforces the exact address.
 - A local `pre-commit` hook runs fmt + clippy. It lives in `.git/hooks` and is
   not cloned, so CI is the real gate.
 
