@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::config::{self, Config};
 use crate::engine::CacheStats;
 use crate::error::JanusError;
+use crate::freshness;
 use crate::index::refresh::Signature;
 use crate::index::store::{self, Manifest};
 use crate::metadata::Metadata;
@@ -35,6 +36,10 @@ pub struct Report {
     writes_enabled: bool,
     embeddings: Embeddings,
     index: Index,
+    /// The control loop, as of now (R4): its state, what it is waiting on,
+    /// and when it last moved. Always present, additive under `index`, whose
+    /// `stale` flag stays the floor.
+    freshness: freshness::Report,
     metadata: MetadataBlock,
     cache: Cache,
     /// The workspace file that named these corpora (M6b §3.3). Absent in
@@ -223,6 +228,7 @@ pub fn compute(
             Some(manifest) => Index::of(manifest, &digest, &config.config_hash()),
             None => Index::absent(),
         },
+        freshness: freshness::report(root, config),
         metadata: MetadataBlock {
             dated: metadata.dated,
             undated: metadata.undated,
@@ -271,6 +277,7 @@ pub fn render(value: &Value, out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "writes      {writes}")?;
     writeln!(out, "embeddings  {}", embedding_line(embeddings))?;
     writeln!(out, "index       {}", index_line(index))?;
+    writeln!(out, "freshness   {}", freshness_line(&value["freshness"]))?;
     let (hits, misses) = (&value["cache"]["hits"], &value["cache"]["misses"]);
     writeln!(out, "cache       {hits} hits, {misses} misses")?;
     // Only a workspace answer has corpora to list (case 3.3).
@@ -341,6 +348,23 @@ fn index_line(index: &Value) -> String {
         index["format_version"],
         text(&index["index_sha"]),
     )
+}
+
+/// The one line that says what the freshness loop is doing.
+///
+/// `off` stays one word, and a pending count of zero adds nothing, so the
+/// line grows only when it carries a fact a reader would otherwise chase.
+fn freshness_line(freshness: &Value) -> String {
+    let mut line = text(&freshness["loop"]);
+    if let Some(pending) = freshness["pending"].as_u64()
+        && pending > 0
+    {
+        line = format!("{line}, {pending} pending");
+    }
+    if let Some(error) = freshness["last_error"].as_str() {
+        line = format!("{line}: {error}");
+    }
+    line
 }
 
 #[cfg(test)]

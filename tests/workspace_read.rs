@@ -337,8 +337,8 @@ fn case_3_3_a_workspace_status_lists_each_corpus_with_its_role_and_freshness() {
 
 #[test]
 fn case_3_3_a_single_corpus_status_keeps_its_shape() {
-    // No workspace anywhere, so the answer is the one `main` gives: the same
-    // nine keys and no `corpora`.
+    // No workspace anywhere, so the answer is the one `main` gives: the nine
+    // M6b keys plus the one field R4 added, and no `corpora`.
     let dir = copied();
     let report = json(&dir.path().join("primary"), &["status", "--json"]);
     let keys: BTreeSet<&str> = report
@@ -352,6 +352,7 @@ fn case_3_3_a_single_corpus_status_keeps_its_shape() {
         "cache",
         "corpus_id",
         "embeddings",
+        "freshness",
         "index",
         "metadata",
         "ok",

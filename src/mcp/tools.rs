@@ -214,8 +214,9 @@ fn describe(tool: Tool) -> &'static str {
              that returns text."
         }
         Tool::Status => {
-            "Index freshness, the embedder this process resolved, and the cache \
-             counters. Builds nothing and takes no lock."
+            "Index freshness and the control loop behind it: the stale flag, the loop's \
+             state (idle, updating or error) with its pending count, the embedder this \
+             process resolved, and the cache counters. Builds nothing and takes no lock."
         }
         Tool::UpdateFrontmatter => {
             "Write frontmatter keys and return a receipt. Needs expected_hash: the \

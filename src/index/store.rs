@@ -824,7 +824,7 @@ impl From<Corrupt> for JanusError {
 // ───────────────────────────────── reader ──────────────────────────────────
 
 /// What a manifest must agree with before its bytes are trusted (§3.5, S-8).
-struct Expected {
+pub(crate) struct Expected {
     format_version: u16,
     tokenizer: TokenizerFingerprint,
     chunker: ChunkingFingerprint,
@@ -835,7 +835,7 @@ struct Expected {
 }
 
 impl Expected {
-    fn new(root: &Path, config: &Config, embedder: Option<&dyn Embedder>) -> Self {
+    pub(crate) fn new(root: &Path, config: &Config, embedder: Option<&dyn Embedder>) -> Self {
         Self {
             format_version: FORMAT_VERSION,
             tokenizer: Tokenizer::new().fingerprint(),
@@ -862,7 +862,7 @@ impl Expected {
     /// generation without vectors is stale for a process that can embed, so
     /// vectors appear without a manual `--rebuild`. Plain equality would let a
     /// feature-off binary and a featured one delete each other's vectors forever.
-    fn check(&self, manifest: &Manifest) -> Check {
+    pub(crate) fn check(&self, manifest: &Manifest) -> Check {
         let cold = [
             (
                 MismatchField::FormatVersion,
@@ -1437,6 +1437,12 @@ pub struct BuildOutcome {
     pub manifest: Manifest,
     /// How many passes ran. One on a quiet corpus, more when it changed.
     pub passes: u32,
+    /// The walk the last pass made after its publish (R4).
+    ///
+    /// The manifest's `corpus_sig` is the digest of this walk, and a caller
+    /// that diffed before the publish cannot know what the corpus became while
+    /// the build ran: this is the last word on it.
+    pub final_walk: vault::WalkResult,
 }
 
 /// Plans, publishes, re-walks, and repeats while the corpus keeps changing
@@ -1512,6 +1518,7 @@ pub fn build_until_stable(
                 plan,
                 manifest,
                 passes,
+                final_walk: next,
             });
         }
         walk = next;
