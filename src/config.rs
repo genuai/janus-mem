@@ -183,6 +183,8 @@ pub struct Config {
     pub links: LinksConfig,
     /// MCP-server parameters, consumed in M6.
     pub mcp: McpConfig,
+    /// Write policy, enforced by the writer (the 2026-11-21 decision).
+    pub write: WriteConfig,
     /// Everything odd but survivable about the file itself.
     pub warnings: Vec<ConfigWarning>,
     /// Frontmatter key aliases, indexed by [`Field`].
@@ -455,6 +457,38 @@ impl Config {
             .map(|prune| prune.owner.as_str())
     }
 
+    /// Whether a write may store a value under `key` (§9.3, the 2026-11-21
+    /// decision).
+    ///
+    /// No allowlist: every key is writable, as before the key existed. With a
+    /// list, a key passes on its own spelling, or through the field its alias
+    /// resolves to: a vault whose `[frontmatter]` maps `state` to the status
+    /// field writes `state` under an allowlist that lists `status`, exactly as
+    /// the value check treats the same alias (M7b-7).
+    #[must_use]
+    pub fn write_allows(&self, key: &str) -> bool {
+        let Some(allow) = &self.write.allow else {
+            return true;
+        };
+        allow.contains(key)
+            || self
+                .field_of(key)
+                .is_some_and(|field| allow.contains(field.as_str()))
+    }
+
+    /// Whether the document at this vault-relative path may not change (§9.3).
+    ///
+    /// `rel_path` uses `/` separators. A prefix matches its own directory and
+    /// everything below it on whole-segment boundaries, so `journals` covers
+    /// `journals/2026-11-21.md` but not `journals-notes/x.md`.
+    #[must_use]
+    pub fn write_append_only(&self, rel_path: &str) -> bool {
+        self.write
+            .append_only
+            .iter()
+            .any(|prefix| path_is_under(rel_path, prefix))
+    }
+
     /// Builds the resolved config from the parsed file.
     fn from_raw(raw: RawConfig) -> Self {
         let mut warnings = Vec::new();
@@ -587,6 +621,10 @@ impl Config {
         if raw.mcp.allow_write == Some(true) {
             warnings.push(ConfigWarning::WriteSettingIgnored);
         }
+
+        // `[write]` policy. Both lists replace the built-in (absent) state, and
+        // an empty entry is a typo to name, not a match to keep.
+        let write = resolve_write(raw.write, &mut warnings);
         Self {
             corpus_id,
             index_dir,
@@ -630,6 +668,7 @@ impl Config {
             mcp: McpConfig {
                 max_chars: raw.mcp.max_chars.unwrap_or(4000),
             },
+            write,
             links: LinksConfig {
                 allow_disjoint_supersession: raw.links.allow_disjoint_supersession.unwrap_or(false),
             },
@@ -897,6 +936,40 @@ pub struct McpConfig {
     pub max_chars: usize,
 }
 
+/// Write policy: what a write may touch, decided by the corpus (§9.3, the
+/// 2026-11-21 write decision).
+///
+/// The decision has two parts. A frontmatter allowlist: only the listed keys
+/// may be written, and a body a key-patch never touches. Append-only
+/// directories: an existing document under one may not change, so a write
+/// there may create a new document only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WriteConfig {
+    /// The only frontmatter keys a write may write, trimmed and
+    /// case-sensitive. `None` means no list, which keeps the behaviour before
+    /// the key existed: any scalar key a request names is writable.
+    pub allow: Option<BTreeSet<String>>,
+    /// Directory prefixes whose existing documents may not change, `/`-separated
+    /// and trailing-slash trimmed. An empty list refuses nothing.
+    pub append_only: Vec<String>,
+}
+
+impl WriteConfig {
+    /// The allowlist as one message piece: `"status", "type"`, in key order.
+    #[must_use]
+    pub fn allow_listed(&self) -> String {
+        self.allow
+            .as_ref()
+            .map(|keys| {
+                keys.iter()
+                    .map(|key| format!("`{key}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_else(|| "every key".to_owned())
+    }
+}
+
 /// A frontmatter field the engine knows how to read (§6.3).
 ///
 /// Aliases are configured per field, so lookup needs a stable index rather than
@@ -1155,6 +1228,14 @@ pub enum ConfigWarning {
         /// The configured value as TOML spelled it.
         value: String,
     },
+    /// A `[write]` entry was empty after trimming, so it matches nothing and
+    /// was dropped.
+    EmptyWriteKey {
+        /// Which list the entry sat in, e.g. `write.allow`.
+        scope: String,
+        /// The entry as the file wrote it, trimmed for the message.
+        key: String,
+    },
 }
 
 impl fmt::Display for ConfigWarning {
@@ -1219,6 +1300,10 @@ impl fmt::Display for ConfigWarning {
                 "`search.min_results` is {value}; expected a whole number greater than zero, so \
                  {DEFAULT_MIN_RESULTS} is used"
             ),
+            Self::EmptyWriteKey { scope, key } => write!(
+                f,
+                "{scope} holds an empty entry ({key:?}); it matches no key and was dropped"
+            ),
             Self::WriteSettingIgnored => write!(
                 f,
                 "`[mcp] allow_write` is ignored; a server serves writes only when it is started \
@@ -1253,6 +1338,7 @@ struct RawConfig {
     embedding: RawEmbedding,
     links: RawLinks,
     mcp: RawMcp,
+    write: RawWrite,
 }
 
 /// `[frontmatter]`. `None` means "not specified, use the default list"; `Some`
@@ -1370,6 +1456,15 @@ struct RawLinks {
 struct RawMcp {
     allow_write: Option<bool>,
     max_chars: Option<usize>,
+}
+
+/// `[write]`. `allow` absent means every key is writable, as before the key
+/// existed; present — even empty — means only the listed keys are.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawWrite {
+    allow: Option<Vec<String>>,
+    append_only: Vec<String>,
 }
 
 // ───────────────────────────────── defaults ────────────────────────────────
@@ -1589,6 +1684,52 @@ fn resolve_min_results(value: Option<&toml::Value>, warnings: &mut Vec<ConfigWar
     })
 }
 
+/// Resolves `[write]`: the key allowlist and the append-only directories.
+///
+/// Both lists replace the built-in state (absent) rather than merge with it,
+/// so an empty `allow` genuinely refuses every key. Entries are trimmed; an
+/// entry that is then empty is dropped with a warning that names the list it
+/// sat in, one warning per list, and the append-only prefixes lose their
+/// slashes, the same way a `[paths]` hint does, so `journals` and `journals/`
+/// are one entry.
+fn resolve_write(raw: RawWrite, warnings: &mut Vec<ConfigWarning>) -> WriteConfig {
+    let allow = raw.allow.map(|entries| {
+        entries
+            .into_iter()
+            .map(|entry| entry.trim().to_owned())
+            .filter(|entry| {
+                if entry.is_empty() {
+                    warnings.push(ConfigWarning::EmptyWriteKey {
+                        scope: "write.allow".to_owned(),
+                        key: entry.clone(),
+                    });
+                    false
+                } else {
+                    true
+                }
+            })
+            .collect::<BTreeSet<_>>()
+    });
+    let append_only = raw
+        .append_only
+        .into_iter()
+        .map(|entry| entry.trim().trim_matches('/').trim_matches('\\').to_owned())
+        .filter(|entry| {
+            if entry.is_empty() {
+                warnings.push(ConfigWarning::EmptyWriteKey {
+                    scope: "write.append_only".to_owned(),
+                    key: entry.clone(),
+                });
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+
+    WriteConfig { allow, append_only }
+}
+
 /// Resolves `[scoring] aggregate`, warning on a mode it does not know.
 ///
 /// An unknown value is a typo, not a reason to refuse to start: warn once and
@@ -1616,6 +1757,22 @@ fn resolve_refresh(value: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> Re
             Refresh::Auto
         }
     }
+}
+
+/// Whether `rel_path` is `prefix` itself or lies below it on a whole-segment
+/// boundary.
+///
+/// The same rule as [`Prune::holds`], for the `[write] append_only` prefixes a
+/// corpus declares for itself: `decisions` holds `decisions` and
+/// `decisions/a.md`, but not `decisions-archive/a.md`.
+fn path_is_under(rel_path: &str, prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return false;
+    }
+    rel_path == prefix
+        || rel_path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Compiles `[paths]` into matchers, most specific first.
@@ -2125,6 +2282,104 @@ mod tests {
     fn a_leading_bom_is_ignored() {
         let config = parse("\u{feff}index_dir = \".janus\"\n");
         assert_eq!(config.index_dir, PathBuf::from(".janus"));
+    }
+
+    // ─────────────────────────────── [write] ───────────────────────────────
+
+    #[test]
+    fn an_absent_write_table_keeps_every_key_writable() {
+        let config = parse("index_dir = \".janus\"\n");
+
+        assert_eq!(config.write.allow, None);
+        assert!(config.write.append_only.is_empty());
+        assert!(config.write_allows("any-key"));
+        assert!(!config.write_append_only("notes/one.md"));
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+
+    #[test]
+    fn a_declared_allowlist_restricts_the_keys_a_write_may_touch() {
+        let config = parse("[write]\nallow = [\"status\", \"date\"]\n");
+
+        assert!(config.write_allows("status"));
+        assert!(config.write_allows("date"));
+        assert!(!config.write_allows("owner"));
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+
+    #[test]
+    fn an_alias_resolves_to_the_field_the_allowlist_lists() {
+        let config = parse("[write]\nallow = [\"status\"]\n");
+
+        // `state` is the default alias of the status field, so a vault that
+        // writes its documents as `state` keeps writing them under a list that
+        // names `status`.
+        assert!(config.write_allows("state"));
+        assert!(!config.write_allows("owner"));
+    }
+
+    #[test]
+    fn an_empty_allowlist_refuses_every_key() {
+        let config = parse("[write]\nallow = []\n");
+
+        assert_eq!(config.write.allow.as_ref().map(BTreeSet::len), Some(0));
+        assert!(!config.write_allows("status"));
+    }
+
+    #[test]
+    fn a_blank_allow_entry_warns_and_is_dropped() {
+        let config = parse("[write]\nallow = [\" \", \"status\"]\n");
+
+        assert_eq!(config.write.allow.as_ref().map(BTreeSet::len), Some(1));
+        assert_eq!(
+            config.warnings,
+            vec![ConfigWarning::EmptyWriteKey {
+                scope: "write.allow".to_owned(),
+                key: String::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn append_only_matches_whole_segments_and_drops_the_trailing_slash() {
+        let config = parse("[write]\nappend_only = [\"journals/\"]\n");
+
+        assert!(config.write_append_only("journals/2026-11-21.md"));
+        assert!(config.write_append_only("journals"));
+        assert!(!config.write_append_only("journals-notes/one.md"));
+        assert!(!config.write_append_only("notes/one.md"));
+
+        // The trailing slash is trimmed at parse, so both spellings are one.
+        let bare = parse("[write]\nappend_only = [\"journals\"]\n");
+        assert!(bare.write_append_only("journals/2026-11-21.md"));
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+
+    #[test]
+    fn a_blank_append_only_entry_warns_and_is_dropped() {
+        let config = parse("[write]\nappend_only = [\"/\"]\n");
+
+        assert!(config.write.append_only.is_empty());
+        assert_eq!(
+            config.warnings,
+            vec![ConfigWarning::EmptyWriteKey {
+                scope: "write.append_only".to_owned(),
+                key: String::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_write_edit_leaves_the_config_hash_alone() {
+        // `[write]` shapes the writer, never the index, so the sections the
+        // index caches do not move: a guard change must not reindex a corpus.
+        let base = parse(cached_sections()).config_hash();
+        let edited = parse(&format!(
+            "{}\n[write]\nallow = [\"status\"]\nappend_only = [\"journals/\"]\n",
+            cached_sections()
+        ))
+        .config_hash();
+        assert_eq!(base, edited);
     }
 
     #[test]

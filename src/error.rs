@@ -320,6 +320,32 @@ pub enum JanusError {
         cycle: String,
     },
 
+    /// The key a write would store is not in the corpus's `[write] allow` list
+    /// (the 2026-11-21 write decision). A retry with the same key cannot
+    /// succeed, so this is a refusal, and the message names the key and the
+    /// list the corpus spelled. Exit 4.
+    #[error(
+        "{path}: `{key}` is not a key this corpus allows to write: [write] allow = [{allowed}]"
+    )]
+    KeyNotAllowed {
+        /// The document the write named.
+        path: PathBuf,
+        /// The key as the request wrote it.
+        key: String,
+        /// The allowlist as the corpus spelled it, in key order.
+        allowed: String,
+    },
+
+    /// The document sits in an `[write] append_only` directory, which admits a
+    /// new document but never a change to one that exists (the 2026-11-21
+    /// write decision). The path is named, so the owner sees which of their
+    /// directories this is. Exit 4.
+    #[error("{path}: the directory is append-only; an existing document may not change")]
+    AppendOnly {
+        /// The document the write named.
+        path: PathBuf,
+    },
+
     /// A patch key is outside `[A-Za-z0-9][A-Za-z0-9._-]*` (§2.1). A key is
     /// written as a line, so a key with a newline, `: `, `#` or a quote could
     /// add or split a key.
@@ -431,7 +457,9 @@ impl JanusError {
             | Self::KeyShape { .. }
             | Self::NoFrontmatter { .. }
             | Self::PathExists { .. }
-            | Self::PromoteLinked { .. } => 4,
+            | Self::PromoteLinked { .. }
+            | Self::KeyNotAllowed { .. }
+            | Self::AppendOnly { .. } => 4,
 
             // A write that lost a race, and a write with no etag: both are
             // cured by re-reading and retrying (M7-12).

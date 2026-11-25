@@ -322,6 +322,38 @@ an unknown type keeps its name, ranks at the fallback weight, and `doctor` repor
 it, so a corpus of `runbook` or `retro` documents needs no config change to be
 writable.
 
+## Guard what a write may touch
+
+A key patch changes frontmatter. It never writes a body byte: the bytes outside
+the keys you name keep their bytes. If an agent writes this corpus, the
+`[write]` section decides what it may touch.
+
+```toml
+[write]
+# Frontmatter keys a write may write. A key outside this list is refused and
+# named, exit 4. Absent: every scalar key is writable, as before.
+allow = ["type", "status", "date", "effective_from", "effective_to"]
+
+# Directories whose existing documents may not change. A write there may create
+# a new document only, and its frontmatter still obeys the allowlist above.
+append_only = ["journals/"]
+```
+
+- The allowlist covers every tool. `supersede` writes `status` and
+  `superseded_by`, and `promote` writes `supersedes`, so a corpus that retires
+  documents lists those keys too.
+- A key an alias resolves to counts: with `status` listed, a vault that spells
+  the field `state` keeps writing it.
+- A whole-file write checks its frontmatter keys the same way. Its body is
+  exactly what you gave, byte for byte.
+- A key patch to an existing document under `append_only` refuses, and so does a
+  whole-file overwrite. Creating a new document under it passes: that is the
+  append. Use this for a personal journal that must keep its entries as written.
+
+Both keys stay off in the example this repository ships. A corpus gains the
+guard one line at a time, and a corpus without the section writes as it always
+has.
+
 ## What this document does not decide
 
 - **No default moves.** The guide names the levers; the built-in defaults stay as

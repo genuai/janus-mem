@@ -1733,6 +1733,12 @@ alpha = 0.5                    # semantic weight; clamped to [0, 1], 0.0 = lexic
 [mcp]
 # `allow_write` is ignored: only `--allow-write` gates a server surface (M7-36).
 max_chars = 4000
+
+[write]
+# What a write may touch (the 2026-11-21 decision). Absent keys keep the
+# behaviour before they existed: every scalar key writable, no append-only dirs.
+allow = ["status", "date"]            # frontmatter keys a write may write
+append_only = ["journals/"]           # existing documents under it may not change
 ```
 
 ### 16.2 Workspace config (`workspace.toml`)
