@@ -35,7 +35,7 @@ jobs:
           if [ "$base" = "0000000000000000000000000000000000000000" ]; then
             echo "a new branch has no range to compare"; exit 0
           fi
-          offenders=$(git log --format='%ae%n%ce' "$base..$head" | sort -u | grep -v 'users\.noreply\.github\.com$' || true)
+          offenders=$(git log --format='%ae%n%ce' "$base..$head" | sort -u | grep -Ev '(users\.noreply\.github\.com|^noreply@github\.com)$' || true)
           if [ -n "$offenders" ]; then
             echo "::error::a commit in ${base}..${head} carries a real address:"
             printf '%s\n' "$offenders"

@@ -25,6 +25,21 @@ janus 0.2.1+format-8
   envelopes are public (SPEC §9.5). An additive field is fine; a renamed or
   retyped field bumps the API version.
 
+## Before your first push
+
+Copy the committed hooks into the one place git reads them:
+
+```bash
+cp scripts/git-hooks/* .git/hooks/
+```
+
+`pre-push` refuses a push whose new commits carry a real address. The content leak
+gate reads what a commit says; nothing read who made it, and three merges in one
+hour carried the account's real email. `scripts/identity.sh BASE..HEAD` is the
+same check by hand, and the `identity` workflow is the backstop once Actions
+billing is restored. A GitHub merge commit's *committer* is `noreply@github.com`,
+so that one address is allowed beside the `users.noreply.github.com` authors.
+
 ## Cutting a tag
 
 1. All gates green on the commit, both feature sets:
