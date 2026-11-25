@@ -8,7 +8,9 @@ answers with the document that is still true today, or the one that was true on 
 Every answer names the document it came from, so an agent can cite it.
 Your files stay in git, and nothing leaves your machine.
 
-> [janus-intro.mp4](https://drive.google.com/file/d/1RzTgqKBPhW68hCRf8zsvfEgBWuekG-t-/view) A 38-second intro: the problem, the answer, the local promise.
+[![Which of your notes is still true?](docs/assets/intro-poster.jpg)](https://drive.google.com/file/d/1RzTgqKBPhW68hCRf8zsvfEgBWuekG-t-/view)
+
+A 38-second intro. The problem, the answer, the local promise.
 
 ## The supersession, in two notes
 
