@@ -330,3 +330,6 @@ writable.
   A document with no authored date stays undated.
 - **No repair.** janus-mem reports metadata quality and never edits a file
   outside an explicit write command.
+- **No server write switch.** A server serves writes only when it starts with
+  `--allow-write`. An `[mcp] allow_write` key in this file decides nothing;
+  a `true` value earns one warning that says so (M7-36).
