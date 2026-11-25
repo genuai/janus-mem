@@ -16,17 +16,35 @@ tools when you start it with `--allow-write`. See
 
 ## The pipeline
 
-```
-your vault: Markdown files with frontmatter
-   │  walk: gitignore-aware, skips .git/ and .janus/
-   ▼
-parse    frontmatter → metadata, body → chunks with byte spans
-   ▼
-index    .janus/index.bin: BM25 over stemmed tokens, plus vectors when built
-   ▼       with embeddings; format_version 8 marks the layout
-score    relevance · authority · decay · corpus · aggregate
-   ▼
-answer   grouped to documents, gated by the query's intent
+```mermaid
+%% One pass, left to right. Reading the source:
+%%   walk:    gitignore-aware; it skips .git/ and .janus/
+%%   parse:   frontmatter becomes metadata; the body splits at headings
+%%            into chunks that keep their byte spans
+%%   ladder:  the date comes from frontmatter, then the file name, then
+%%            the deepest folder; a modification time is never a date
+%%   index:   a bincode sidecar in .janus/, marked format_version 8
+%%   lexical: BM25 over Snowball-stemmed tokens
+%%   vectors: opt-in local embeddings, blended at alpha 0.5
+%%   score:   relevance, then authority, decay and corpus on top
+%%   answer:  grouped to documents, gated by the query's intent
+flowchart LR
+    W["walk<br/>gitignore-aware"]
+    P["parse<br/>frontmatter and chunks"]
+    L["date ladder<br/>frontmatter, name, folder"]
+    X["index.bin<br/>format_version 8"]
+    B["BM25<br/>stemmed tokens"]
+    V["vectors<br/>opt-in, alpha 0.5"]
+    S["score<br/>authority and decay"]
+    A["answer<br/>grouped to documents"]
+    W --> P
+    P --> L
+    P --> X
+    X --> B
+    X --> V
+    B --> S
+    V --> S
+    S --> A
 ```
 
 Every stage reads the vault and writes only `.janus/`. Your files change only
