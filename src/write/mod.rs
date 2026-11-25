@@ -48,6 +48,7 @@ mod atomic;
 mod chain;
 mod commit;
 mod document;
+mod guard;
 mod patch;
 mod promote;
 mod scan;
@@ -62,6 +63,7 @@ pub use document::{
     Document, create as create_document, new_target as document_target,
     overwrite as overwrite_document, plan as plan_document,
 };
+pub use guard::guard;
 pub use patch::{Patch, Plan, plan};
 pub use promote::{PromoteError, Source, adopted, check_link};
 pub use scan::reason;
@@ -124,4 +126,19 @@ pub enum PatchError {
         /// The values the key accepts, in a reader's words.
         accepted: &'static str,
     },
+    /// The key the write would store is not in the corpus's `[write] allow`
+    /// (the 2026-11-21 write decision). A retry with the same key cannot
+    /// succeed, so this is a refusal; the key is named as the request wrote it.
+    #[error("`{key}` is not a key this corpus allows to write: [write] allow = [{allowed}]")]
+    KeyNotAllowed {
+        /// The key as the request wrote it.
+        key: String,
+        /// The allowlist as the corpus spells it, for the message.
+        allowed: String,
+    },
+    /// The document is under an `[write] append_only` directory and exists, so
+    /// it may not change (the 2026-11-21 write decision). The directory admits
+    /// a new document, which is the append; this one is not new.
+    #[error("append-only directory: an existing document may not change")]
+    AppendOnly,
 }

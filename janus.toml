@@ -175,5 +175,16 @@ model = "AllMiniLML6V2"
 batch_size = 32
 
 [mcp]
-allow_write = false
+# allow_write is ignored here: only --allow-write gates a server surface (M7-36).
 max_chars = 4000
+
+# [write] decides what a write may touch, for every surface, on this corpus.
+# Uncomment a line to guard it; both stay off until you write a key.
+#
+# Frontmatter keys a write may write. A key outside this list is refused and
+# named. Absent: every scalar key is writable, as before this key existed.
+# # allow = ["type", "status", "date", "effective_from", "effective_to"]
+#
+# Directories whose existing documents may not change. A write there may
+# create a new document only, and its frontmatter still obeys the allowlist.
+# # append_only = ["journals/"]

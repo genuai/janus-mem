@@ -1,5 +1,13 @@
 # janus-mem: local memory and time-aware search for AI agents
 
+[![version](https://img.shields.io/github/v/tag/genuai/janus-mem?label=version)](https://github.com/genuai/janus-mem/releases)
+[![license](https://img.shields.io/github/license/genuai/janus-mem)](LICENSE)
+[![docs](https://img.shields.io/badge/docs-getting%20started-blue)](docs/getting-started.md)
+
+One binary. No server to run. No network call at runtime.
+
+## Why this exists
+
 Your notes and decisions live in Markdown. Over time two files disagree, and nothing tells you
 which one still holds. An agent reads the older one and quotes it back to you.
 
@@ -10,7 +18,15 @@ Your files stay in git, and nothing leaves your machine.
 
 [![Which of your notes is still true?](docs/assets/intro-poster.jpg)](https://drive.google.com/file/d/1RzTgqKBPhW68hCRf8zsvfEgBWuekG-t-/view)
 
-A 38-second intro. The problem, the answer, the local promise.
+## Who it is for
+
+- You keep decisions, specs and ADRs in Markdown, and which one is current matters.
+- You run coding agents against those notes and want answers that cite the document
+  that still holds.
+- You want point-in-time answers: what we believed in June, and what replaced it.
+- You want it local: git is the storage, and your machine is the runtime.
+
+> [janus-intro.mp4](https://drive.google.com/file/d/1RzTgqKBPhW68hCRf8zsvfEgBWuekG-t-/view) A 38-second intro: the problem, the answer, the local promise.
 
 ## The supersession, in two notes
 
@@ -61,6 +77,26 @@ One result: the current note, with its date. The retired note stays out of the a
 `--intent history` brings it back on request. The corpus path is wherever you created the
 vault.
 
+The same loop, end to end:
+
+```mermaid
+%% One loop, left to right. Reading the source:
+%%   vault:  Markdown files; frontmatter carries the date, the status
+%%           and the supersedes edge
+%%   index:  BM25 over stemmed tokens, optional local vectors, and the
+%%           status gate that keeps a retired document out of the answer
+%%   query:  the as-of gate picks the documents whose window holds the
+%%           date; the hybrid score blends lexical and semantic halves
+%%   answer: every hit names its path, and lineage renders the chain
+flowchart LR
+    A["vault: Markdown with<br/>dates and supersedes edges"]
+    B["index: lexical,<br/>vectors, status gate"]
+    C["query: as-of gate,<br/>hybrid score"]
+    D["answer: citation,<br/>lineage on demand"]
+    A --> B --> C --> D
+    D -.->|a write, etag first| A
+```
+
 ## Do you have this problem?
 
 - You search for a decision and find three versions. You do not know which one won.
@@ -84,6 +120,16 @@ It reads the Markdown you already wrote, and the whole install is one binary and
 It ranks by authority as well as similarity. A decision outranks a journal musing on the same
 topic. A document that was superseded is gated out of current answers, and its successor takes
 its place.
+
+## What is in the box
+
+| piece | what it is |
+|---|---|
+| `janus` | one binary: 20 CLI commands, plus `mcp` and `rpc` servers on stdio |
+| `.janus/` | the rebuildable index cache; the vault stays the source of truth |
+| `doctor`, `scan` | health reports: broken links, cycles, empty date windows, skipped files |
+| `scripts/` | the install, eval and judge harnesses behind the measured numbers |
+| `docs/` | four reader pages: getting started, philosophy, architecture, runtime |
 
 ## Proof, measured
 
@@ -110,16 +156,22 @@ release works on, and the misses are printed with the hits.
 The judge harness ships in the repository (`scripts/judge.sh`), and every number records its
 method beside it.
 
-## Try it in three lines
+## Five-minute quickstart
 
 ```bash
 git clone https://github.com/genuai/janus-mem && cd janus-mem
 cargo build --release
-./target/release/janus --vault ~/notes init && ./target/release/janus --vault ~/notes index && ./target/release/janus --vault ~/notes search "cache strategy"
+export J=./target/release/janus
+$J --vault ~/notes init
+$J --vault ~/notes index
+$J --vault ~/notes search "cache strategy"
+$J --vault ~/notes doctor
 ```
 
 The default build has no model and needs no network. To try it without touching your notes,
-copy the folder first and point `--vault` at the copy.
+copy the folder first and point `--vault` at the copy. For the install paths, the release
+tarballs and the product build with embeddings, see
+[docs/getting-started.md](docs/getting-started.md).
 
 ## Use it from an agent
 
