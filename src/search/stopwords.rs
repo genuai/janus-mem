@@ -85,7 +85,7 @@ when, where, which, while, who, whom, why, will, with, would, you, your, yours, 
     #[test]
     fn a_content_word_is_not_a_stopword() {
         for term in [
-            "okr", "hard", "ban", "draft", "write",  "ledger", "runway", "etag",
+            "okr", "hard", "ban", "draft", "write", "ledger", "runway", "etag",
         ] {
             assert!(!is_stopword(term), "`{term}` must be required");
         }
