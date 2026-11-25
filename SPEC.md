@@ -82,6 +82,13 @@ Multi-hop *entity* queries are the capability traded away. Multi-hop *document l
 
 If that doesn't happen, the project failed regardless of benchmark numbers.
 
+**The v1 claim, as the R4 measurement supports it.** v1 answers a question asked in the engine's
+vocabulary from your own notes, at a point in time (`--as-of`), and keeps a retired document out of the
+answer. It does not yet answer a question phrased the way you would say it: on twelve owner-phrased
+questions, the answering document was in the top 50 for seven with the shipped filter and ten with the
+filter off, and the agent answered two of twelve. Closing that is v2's format bump for term positions
+(`docs/r4-breakdown.md` §7).
+
 ---
 
 ## 3. Why this project exists (gap analysis)

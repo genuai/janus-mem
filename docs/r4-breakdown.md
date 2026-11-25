@@ -146,4 +146,60 @@ the tree; a question file inside it is refused, exactly as R3-0's harness refuse
 
 ## 7. Implementation logs
 
-_Empty. Filled by each phase as it merges._
+### R4-1 — the instrument, first run (2026-11-24)
+
+**Built.** A harness where each of the twelve questions gets a fresh agent whose only channel is the
+janus CLI (`search`, `facts`, `lineage`, `read`), then the same model with no tools as the control.
+One reader grades A to D. Record in the workspace (`your-vault/janus/r4-1-record.md`); the
+questions and keys stay outside every repository.
+
+**Result.** A **2 of 12**, B **12 of 12**, C 4, D 0. The bar was A 10 and B 12, so A missed by eight.
+The control never knew an answer (D 0), so no question was voided.
+
+**Two defects in the run, both fixed inside it.** The agent loop returned nothing when it hit its
+lookup cap, which measures the cap and not the system: six answers were empty. And a grader nested its
+verdict in a string. Re-run and re-graded, A 3 of 12.
+
+**What the number was really about.** The run had used a binary whose `embeddings` feature had been
+replaced by a plain `cargo install` that morning, and the diagnostic had missed the date gate: eleven
+of twelve questions carry an `as_of`, six answering documents are undated, and an undated document was
+excluded from every `--as-of` query. One query, one flag: `what is the pricing rule` returned its
+answering document at rank 10, and with `--as-of 2026-12-01` the top 400 held nothing.
+
+**Size.** Logic 0. The harness lives outside the tree by design; its numbers are in the record.
+
+### R4-2 — the candidate ladder (2026-11-24)
+
+Three candidates, one at a time, same twelve questions, same snapshot, same judge. Two shipped and one
+was reverted; the record and the comparison are in the workspace.
+
+| candidate | PR | A | B | judge top-3 | canaries | reach, top 50 |
+|---|---|---|---|---|---|---|
+| baseline | — | 2 | 12 | 20, 20 | 5/5 | 3 of 12 |
+| undated document visible at every date | #169 | 2 | 12 | 20, 20 | 5/5 | **7 of 12** |
+| score the query's content terms only | #172 | **3** | 12 | 20, 20 | 5/5 | 7 of 12 |
+| coverage rule in the filter | reverted | — | — | — | — | 7 of 12 |
+
+**The stop.** With the filter off, ten of twelve answering documents are in the top 50 and four in the
+top 3. The filter removes three answering documents before any score is computed, so every ranking
+change is measured through a gate that has already dropped the target. The two levers left are a
+rarity cutoff, which is the knob the R3 trials rejected, and term positions in the index, which is a
+`format_version` bump. Neither starts because a bar is unmet.
+
+**The ceiling, recorded before the ruling.** With `require_terms = "off"` the reach ceiling on these
+twelve is 10 of 12, and A lands below that ceiling because only four are in the top 3.
+
+**The one line.** The engine reads the corpus's words, not the owner's: asked in his own words, it
+fails to find the document that answers, even though that document is in the vault and says the thing
+almost word for word.
+
+**Not done here.** Term positions, the rarity cutoff, and any re-ranking. A stop was proposed and the
+owner accepted it; the format-bump design is queued as v2.
+
+### R4-3 — the close (2026-11-25)
+
+**Owner ruling: accept.** v1 ships on `format_version` 8. The v1 claim is reworded to what the numbers
+support: point-in-time answers from your own notes, with the question phrased in the engine's
+vocabulary. The format bump is v2.
+
+**Size.** Logic 0, tests 0. Documentation only.
