@@ -24,6 +24,7 @@ use crate::vault;
 use super::PatchError;
 use super::atomic::{self, Mode};
 use super::commit::{self, CommitError, CommitOptions, Committed};
+use super::guard;
 use super::scan::{self, Scan, ValueShape, is_patch_key};
 use super::validate;
 use super::value::render_value;
@@ -56,6 +57,12 @@ impl Document {
 
 /// Builds the whole file, or refuses a key that cannot be a line.
 ///
+/// `path` is the name the caller gave, corpus-relative. It feeds the corpus
+/// write policy: a key the `[write] allow` list does not hold refuses, and an
+/// overwrite of a document under an `[write] append_only` directory refuses,
+/// because such a directory admits a new document but never a change to one
+/// that exists. A create under it passes.
+///
 /// `existing` is the old bytes, when the file exists. It decides
 /// `changed_keys`, `appended_keys` and the old hash: a whole-file write
 /// replaces everything else. The old keys are read with the scanner, so a key's
@@ -72,9 +79,13 @@ impl Document {
 /// [`PatchError::KeyShape`] when a key is outside
 /// `[A-Za-z0-9][A-Za-z0-9._-]*`. A key is written as a line, so a newline or a
 /// colon inside one would add or split a key. [`PatchError::InvalidValue`] when a
-/// checked key holds a value the reader cannot interpret.
+/// checked key holds a value the reader cannot interpret. [`PatchError::KeyNotAllowed`]
+/// when a key is outside the `[write] allow` list, and
+/// [`PatchError::AppendOnly`] when the write overwrites a document under an
+/// `[write] append_only` directory.
 pub fn plan(
     config: &Config,
+    path: &Path,
     frontmatter: &BTreeMap<String, Option<String>>,
     body: &str,
     existing: Option<&[u8]>,
@@ -85,6 +96,10 @@ pub fn plan(
         }
         validate::validate(config, key, value.as_deref())?;
     }
+    // The write policy: an overwrite of an existing document mutates it, and a
+    // create under an append-only directory is the append the directory admits.
+    let key_names: Vec<&str> = frontmatter.keys().map(String::as_str).collect();
+    guard::guard(config, path, &key_names, existing.is_some())?;
 
     let old_text = existing.and_then(|bytes| std::str::from_utf8(bytes).ok());
     let old_scan = old_text.and_then(|text| scan::scan(text).ok());
