@@ -1,0 +1,8 @@
+[book]
+title = "janus-mem docs"
+authors = ["the janus-mem maintainers"]
+src = "docs"
+
+[output.html]
+git-repository-url = "https://github.com/genuai/janus-mem"
+edit-url-template = "https://github.com/genuai/janus-mem/edit/main/{path}"

@@ -97,6 +97,16 @@ impl ApiCode {
                 code: "no_frontmatter",
                 exit: 4,
             },
+            // The corpus's `[write]` policy: a key outside the allowlist, and
+            // a document in a directory that admits new documents only.
+            JanusError::KeyNotAllowed { .. } => Self {
+                code: "key_not_allowed",
+                exit: 4,
+            },
+            JanusError::AppendOnly { .. } => Self {
+                code: "append_only",
+                exit: 4,
+            },
             JanusError::ReadOnlyCorpus { .. } => Self {
                 code: "read_only_corpus",
                 exit: 4,
