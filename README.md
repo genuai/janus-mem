@@ -45,7 +45,7 @@ Ask for the current launch date:
 
 ```console
 $ janus search "when do we launch"
-corpus:  /Users/me/janus-readme-video/demo-vault
+corpus:  /notes/vault
 query:   "when do we launch"  intent = current  limit = 10
 
 score   authority  status  date        path
