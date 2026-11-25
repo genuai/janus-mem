@@ -401,3 +401,117 @@ again. If the count never fires, the list entry is deleted when the next milesto
 
 A new phase in a milestone that follows R3, a `[embedding]` config section that already exists in
 `janus.toml`, a `format_version` bump if vectors are stored, and a SPEC section beside §3.3 and §7.2.
+
+---
+
+## I-8: v2 format bump: positions in the index, fuzzy terms, phrase reach
+
+**Status:** parked (2026-11-25). v1 ships on format 8. This item is v2 work: it
+must not gate the v1 release, and it must not change the v1 claim.
+
+### Idea
+
+R4 measured the engine on 12 current-decision questions, phrased the way a
+human asks them, against a frozen 2,725-document vault (36,087 vector rows,
+format 8). Two bars: **reach**, whether the engine finds the right note, and
+**freshness**, whether the answer reflects its point in time. The tuning
+ladder so far:
+
+| Configuration | Reach | Freshness |
+|---|---|---|
+| Default settings | 2/12 | 12/12 |
+| + the undated gate rule (PR #169) | 7/12 | 12/12 |
+| + content-terms-only scoring (PR #172) | 7/12 | 12/12 |
+| + `require_terms = off` | 10/12 | 12/12 |
+
+Freshness holds 12/12 at every rung. Reach is the open gap, and two question
+classes are unreachable in **any** format-8 configuration:
+
+- **Vocabulary gap.** The answer note uses different words than the question,
+  and one term is a trailing reference to an earlier decision. Term match and
+  the gate both miss.
+- **Fuzzy gap.** The question misspells a real name by one adjacent
+  character. The engine has no fuzzy tolerance, so term match fails entirely.
+
+### What was tried and failed. Do not retry
+
+1. **Phrase bonus on format 8.** The chunk index stores no token positions;
+   about 0.52% of content chunks carry any positional metadata. A proximity
+   or adjacency signal needs positions in the index, which is a format
+   change, not a scoring tweak.
+2. **A coverage rule** (require every content term to appear): measured 7/12
+   to 5/12 and dropped judge top-1 on three rows. The family is exhausted;
+   the shipped gate rule (PR #169) is the ceiling of that approach.
+3. **Query-rewrite skills on format 8.** Rewriting the question helps
+   phrasing variance but cannot fix a misspelled term and cannot add
+   positions. It is an additive layer for v2, not a substitute.
+
+### What v2 must do
+
+**1. Token positions in the index (format 9).** Store per-token positions for
+content chunks. That unlocks phrase and proximity scoring, and highlight
+spans that mark the matched phrase in a returned excerpt. Compatibility:
+
+- The on-disk format number bumps 8 to 9.
+- A format-9 index must be refused cleanly by a format-8 binary. The binary
+  guard (PR #171) already refuses an embedding-bearing index from a bare
+  build with exit 4; verify the format check extends to 9.
+- A format-9 binary still reads format-8 vaults, so an existing vault
+  upgrades by rebuilding in place (`janus index`), never by losing history.
+  Document the rebuild path in the config docs page.
+
+**2. Fuzzy term tolerance.** A scoring signal, never a filter. Starting
+proposal to trial, not to assume: Damerau-Levenshtein distance at most 2,
+applied only to content terms of five or more characters, with a fuzzy match
+scoring strictly below an exact match. The guard is the freshness bar: 12/12
+must hold after the change. A fuzzy match must never promote a wrong-term
+document above an exact-match document.
+
+**3. Trailing anaphora, in the query layer, not the index.** Questions like
+"the last one" need resolution before search. Keep the index vocabulary-free
+and resolve anaphora at query time: a cheap pre-search rewrite pass,
+pattern-based first, one small LLM call only if patterns prove insufficient.
+The v2 trial must attribute which fix recovers the vocabulary-gap question:
+the position/proximity work, or the rewrite pass.
+
+### Trial protocol (reuse the R4 harness)
+
+- Freeze a new snapshot of the reference vault on stable storage, for example
+  a home-directory path. A snapshot in a temp directory gets swept by the
+  operating system; the 2026-11-24 snapshot was lost that way. One frozen
+  corpus per trial. Pass config through the `JANUS_CONFIG` environment
+  variable; never edit the snapshot's config file.
+- Keep the question file outside every repository; the runner refuses one
+  inside a repo. Add 3 to 4 questions targeting the fuzzy and anaphora
+  classes before the trial, so the bar is fixed in advance. The
+  pre-registration rule applies: the hypothesis is fixed before the run, and
+  no read may be chosen after the numbers.
+- Bars: reach at least 10/12 on the same 12, the new questions at least half,
+  freshness exactly 12/12, judge top-1 not below the format-8 baseline, and
+  the control run (engine removed) reported.
+- Falsifier: reach below 8/12, freshness below 12/12, or a judge top-1 drop
+  fails the approach. Record it, revert it, and do not iterate more than one
+  fix per variable per trial.
+- Reproducibility: one run, one record. A re-run must return identical
+  numbers or the record is void.
+
+### Release constraints
+
+v1 ships on format 8 with the current claim, worded honestly: point-in-time
+answers from your notes, phrased in the engine's vocabulary. New users whose
+notes use different vocabulary will see the 10/12 reach until this lands.
+The format bump changes the on-disk index, which is a breaking surface:
+version it, document the rebuild, and test the old-binary refusal in CI.
+The install story stays release-tarball-first.
+
+### Why parked
+
+Format 9 is a breaking on-disk change, and the v1 claim is settled. It waits
+for a v2 milestone decision, and the R4 records live in the workspace
+(`your-vault/janus/2026-11-24-r4-*.md`), outside this repository.
+
+### Where it would land
+
+A v2 milestone plan, a `format_version` bump with its rebuild path in the
+config docs, a scoring change behind the trial bars above, and SPEC sections
+beside §3.3, §7.2 and §8.3.
