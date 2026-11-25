@@ -24,6 +24,7 @@ use serde::Serialize;
 use crate::clock::Clock;
 use crate::config::{self, Config};
 use crate::error::JanusError;
+use crate::freshness;
 use crate::graph::Graph;
 use crate::id::DocId;
 use crate::index::Snapshot;
@@ -123,6 +124,10 @@ pub fn run(
             Some(&sink),
             &lock,
         )?;
+        // The freshness file is the loop's telemetry, so a manual build that
+        // cures what the loop failed on must not leave it reporting a failure
+        // it has fixed (R4).
+        freshness::note_manual_build(&dir, &today, &outcome.plan.stats, outcome.passes);
         (outcome.plan, Some(outcome.manifest), outcome.passes)
     };
 

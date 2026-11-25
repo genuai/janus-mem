@@ -33,13 +33,13 @@ use crate::index::store::{self, Load, LoadOptions, Lock, Policy};
 use crate::vault::{DiscoveredFile, WalkResult, resolve};
 
 /// Tag of an mtime at or after the Unix epoch (1970-01-01T00:00:00Z).
-const AFTER_EPOCH: u8 = 0;
+pub(crate) const AFTER_EPOCH: u8 = 0;
 
 /// Tag of an mtime before the Unix epoch.
 ///
 /// A distinct tag is what keeps a pre-epoch time from encoding as the same bytes
 /// as a post-epoch time. Without it, `-1.5 s` and `1.5 s` would hash alike.
-const BEFORE_EPOCH: u8 = 1;
+pub(crate) const BEFORE_EPOCH: u8 = 1;
 
 /// The sorted `(rel_path, size, mtime)` of the files a walk admitted.
 ///
@@ -120,7 +120,9 @@ impl Signature {
 /// A time before the epoch is encoded by its distance from it and a distinct
 /// tag, so the encoding never panics and never hides a change. `as_secs` alone
 /// would lose the sub-second part and so weaken the witness inside one second.
-fn encode_mtime(mtime: SystemTime) -> (u8, u64, u32) {
+/// `pub(crate)` because the freshness loop stores the same triple as its diff
+/// baseline and renders it back to RFC 3339 (R4).
+pub(crate) fn encode_mtime(mtime: SystemTime) -> (u8, u64, u32) {
     match mtime.duration_since(UNIX_EPOCH) {
         Ok(after) => (AFTER_EPOCH, after.as_secs(), after.subsec_nanos()),
         Err(before) => {

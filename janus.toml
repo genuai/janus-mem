@@ -126,6 +126,20 @@ exclude = [
   # question about them.
   "tests/fixtures/**",
 ]
+# How a read refreshes the index when the corpus changed after the build.
+# `auto` refreshes on any changed corpus; `manual` refreshes only on an
+# explicit `janus index`.
+refresh = "auto"
+
+[freshness]
+# The control loop that keeps the index current (R4, SPEC §8.4). Off by
+# default: reads and `janus index` already keep an index current on demand, and
+# a watcher nobody asked for is a surprise. Set `enabled = true` to run the
+# loop: `janus watch` becomes a daemon and `janus mcp` runs it in a background
+# thread.
+enabled = false
+# Seconds between passes when no file event arrives (the polling fallback).
+interval = 5
 
 [links]
 # A supersession link between documents whose scopes do not intersect is stored

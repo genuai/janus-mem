@@ -20,6 +20,7 @@
 //! * [`config`] — `janus.toml`, alias resolution, type registry, globs, decay.
 //! * [`document`] — the parsed shape of a document and its resolved metadata.
 //! * [`engine`] — the sync core one adapter calls: compute, never print (M6).
+//! * [`freshness`] — the freshness control loop: the index is always current (R4).
 //! * [`doctor`] — `janus doctor`: one report of every visible problem (M5).
 //! * [`graph`] — the supersession graph at query time: closure, cycles, scopes.
 //! * [`id`] — `DocId`, `Blake3Hash`, `ChunkId` newtypes.
@@ -67,6 +68,7 @@ pub mod doctor;
 pub mod document;
 pub mod engine;
 pub mod error;
+pub mod freshness;
 pub mod graph;
 pub mod id;
 pub mod ids;

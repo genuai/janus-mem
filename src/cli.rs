@@ -362,6 +362,13 @@ pub enum Command {
         paths: Vec<PathBuf>,
     },
 
+    /// Run one freshness pass and exit: the index as the corpus is now (R4)
+    Watch {
+        /// Index lexically and drop any vectors, even when a model resolves
+        #[arg(long)]
+        no_embeddings: bool,
+    },
+
     /// Search the index: one result per document at its best chunk (§3.1)
     Search {
         /// The query text
