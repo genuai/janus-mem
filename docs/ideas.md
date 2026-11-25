@@ -507,8 +507,8 @@ The install story stays release-tarball-first.
 ### Why parked
 
 Format 9 is a breaking on-disk change, and the v1 claim is settled. It waits
-for a v2 milestone decision, and the R4 records live in the workspace
-(`your-vault/janus/2026-11-24-r4-*.md`), outside this repository.
+for a v2 milestone decision. The R4 records live in the owner's workspace,
+outside this repository.
 
 ### Where it would land
 
