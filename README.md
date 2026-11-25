@@ -75,6 +75,26 @@ One result: the current note, with its date. The retired note stays out of the a
 `--intent history` brings it back on request. The corpus path is wherever you created the
 vault.
 
+The same loop, end to end:
+
+```mermaid
+%% One loop, left to right. Reading the source:
+%%   vault:  Markdown files; frontmatter carries the date, the status
+%%           and the supersedes edge
+%%   index:  BM25 over stemmed tokens, optional local vectors, and the
+%%           status gate that keeps a retired document out of the answer
+%%   query:  the as-of gate picks the documents whose window holds the
+%%           date; the hybrid score blends lexical and semantic halves
+%%   answer: every hit names its path, and lineage renders the chain
+flowchart LR
+    A["vault: Markdown with<br/>dates and supersedes edges"]
+    B["index: lexical,<br/>vectors, status gate"]
+    C["query: as-of gate,<br/>hybrid score"]
+    D["answer: citation,<br/>lineage on demand"]
+    A --> B --> C --> D
+    D -.->|a write, etag first| A
+```
+
 ## Do you have this problem?
 
 - You search for a decision and find three versions. You do not know which one won.
