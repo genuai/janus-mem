@@ -16,7 +16,7 @@ answers with the document that is still true today, or the one that was true on 
 Every answer names the document it came from, so an agent can cite it.
 Your files stay in git, and nothing leaves your machine.
 
-[![Which of your notes is still true?](docs/assets/intro-poster.jpg)](https://drive.google.com/file/d/1RzTgqKBPhW68hCRf8zsvfEgBWuekG-t-/view)
+[![Tired of your agent remembering old decisions?](docs/assets/intro-poster.jpg)](https://drive.google.com/file/d/1RzTgqKBPhW68hCRf8zsvfEgBWuekG-t-/view)
 
 ## Who it is for
 
