@@ -582,7 +582,7 @@ a first review would read the same one-config rule twice. §12 states the reason
 
 - M7 inherits `allow_cross_corpus_links` and `promote`: both are write-side, and both now have
   a workspace to write into.
-- The gate's recommendation to split `_system` doctrine from scaffolding is corpus config, not
+- The gate's recommendation to split `system` doctrine from scaffolding is corpus config, not
   code; it stays in the private corpus's file.
 
 ## 12. Implementation logs
