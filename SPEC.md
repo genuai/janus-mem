@@ -688,6 +688,9 @@ semantic   = cosine(q_vec, c_vec)                        ∈ [-1, 1] → clamped
 lexical    = bm25_norm(q, c)                             ∈ [0, 1] via sigmoid squash
              = s / (s + s_ref), where s = Σ bm25(t, c) and
                s_ref = Σ idf(t) over query terms present in the index
+             bm25(t, c) = idf(t) · tf · (k1 + 1) / (tf + k1 · (1 − b + b · dl / avgdl))
+               k1 = [scoring] bm25_k1, default 1.2, in (0, 3]
+               b  = [scoring] bm25_b,  default 0.75, in [0, 1]
 blend      = α · semantic + (1 − α) · lexical            α = 0.5 (0.0 if no embedder)
 hits       = Σ idf(t) for t in Q ∩ T ∩ V
 total      = Σ idf(t) for t in Q ∩ V
@@ -707,6 +710,7 @@ aggregate  = clamp(factor(mode), 1.0, 1.25)              mode = [scoring] aggreg
 final      = relevance · authority · decay · corpus · aggregate
 ```
 
+- **The BM25 constants are configuration, not constants.** `[scoring] bm25_b` (length normalization) and `bm25_k1` (term-frequency saturation) reach the query path, and a value outside its range or a non-number warns and falls back to the shipped value. Both are query-time only: the index stores term frequencies and chunk lengths, never a score, so a change needs no rebuild and no `format_version` bump. The shipped values are unchanged from the hardcoded ones (2026-11-28, v2 §4: a nine-cell `b` × `aggregate` sweep on a real vault put the L9 primary target in the top 3 in no cell without moving another row, so nothing shipped but the knobs).
 - **Function words are not scored.** The query's function words are dropped before scoring, so they contribute neither to the BM25 sum nor to the `s_ref` normaliser; a query of nothing but function words keeps them, and a query whose content terms the index has never seen falls back to the whole question so the ordinary ranking still answers (2026-11-24, R4-2). They are also not required by the strict filter.
 - **Terms are stemmed, on both sides and in one place.** A document folds to lowercase words, drops a word over 64 bytes, and stems each term with Snowball English; a query takes the same path through the same tokenizer, so `okrs`, `okr` and `OKRs` are the one term `okr`. There is no query-only rule and no second tokenizer (R3-1). The rule and its position in the pipeline — after folding and after the length check — are part of the index format (§8.3): changing either bumps `format_version`.
 - **The strict query is a filter, not a score.** `[search] require_terms = "document"` keeps only a document whose own text holds every query term, after stemming. Every term is required, stopwords included, because this engine has no stoplist (R3-19). The rule is document-wide: a term in any one of the document's chunks counts for the whole document. Survivors keep the ordinary order above, and no `final` changes. When fewer than `min_results` survive, the fill appends documents from the unfiltered ordinary order until the count reaches `min(min_results, --limit)`; a document already returned is never repeated. `--explain` marks each row `kept` or `fill` in `explain.strict`. The requirement set is the query's **content words**: function words are ranked but not required, from a fixed English list applied to the filter only, so no stored term and no score changes. The default is `"document"` since 0.4.0, because R3 §2.3 fixed the rule before the numbers and the repository packet then held 4/10 at rank 1 and 10/10 in the top three with it on; `"off"` is byte-identical to the path before the key existed, and an unknown value warns and falls back to `"off"` because a typo must not switch a filter on. A term the index never saw cannot be held by any document, so the fill answers.
@@ -1725,6 +1729,8 @@ overlap = 0.15
 
 [scoring]
 title_boost = 0.0             # weight in [0, 1]; 0.0 reproduces the pre-boost ranking (default)
+bm25_b = 0.75                 # length normalization, default 0.75, in [0, 1]
+bm25_k1 = 1.2                 # tf saturation, default 1.2, in (0, 3]
 aggregate = "max"             # max | max_plus_top | coverage; default max
 top_weight = 0.10             # max_plus_top weight, default 0.10; 0 or less is neutral
 coverage_weight = 0.15        # coverage weight, default 0.15; 0 or less is neutral

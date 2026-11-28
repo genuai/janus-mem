@@ -1870,3 +1870,63 @@ fn a_narrower_authority_table_keeps_the_fact_order() {
     assert_eq!(narrow.len(), 3, "{narrow:?}");
     assert_eq!(narrow, wide, "a monotone remap must not reorder facts");
 }
+
+#[test]
+fn the_bm25_knobs_reach_the_query() {
+    // A config key that stops at the config is a key that lies. Two documents
+    // hold the same term once: one in a short chunk, one after 200 filler words.
+    // With length normalization on (b = 0.75) the short chunk scores higher; with
+    // it off (b = 0.0) the two are equal, because both hold the term once.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(
+        root.join("notes/short.md"),
+        "---\ntype: note\nstatus: active\ndate: 2024-01-01\n---\n\n# Short\n\nquorum.\n",
+    )
+    .unwrap();
+    let padding = "filler ".repeat(200);
+    std::fs::write(
+        root.join("notes/long.md"),
+        format!(
+            "---\ntype: note\nstatus: active\ndate: 2024-01-01\n---\n\n# Long\n\n{padding}quorum.\n"
+        ),
+    )
+    .unwrap();
+
+    let lexical = |bm25_b: &str| {
+        std::fs::write(
+            root.join("janus.toml"),
+            format!(
+                "corpus_id = \"bm25\"\n\n[chunking]\nmax_chars = 4000\n\n[scoring]\nbm25_b = {bm25_b}\n"
+            ),
+        )
+        .unwrap();
+        let report = common::search_json(root, &["quorum"]);
+        let mut scores = std::collections::BTreeMap::new();
+        for hit in report["results"].as_array().expect("results") {
+            let path = hit["rel_path"].as_str().expect("rel_path").to_owned();
+            let value = hit["scores"]["lexical"].as_f64().expect("lexical");
+            scores.insert(path, value);
+        }
+        scores
+    };
+
+    let normalised = lexical("0.75");
+    let short = normalised["notes/short.md"];
+    let long = normalised["notes/long.md"];
+    assert!(
+        short > long,
+        "b = 0.75 must reward the short chunk: short {short} long {long}"
+    );
+
+    let flat = lexical("0.0");
+    assert!(
+        (flat["notes/short.md"] - flat["notes/long.md"]).abs() < 1e-12,
+        "b = 0 must make length irrelevant: {flat:?}"
+    );
+    assert!(
+        (flat["notes/short.md"] - short).abs() > 1e-6,
+        "the two settings must produce different scores: {flat:?} vs {normalised:?}"
+    );
+}
