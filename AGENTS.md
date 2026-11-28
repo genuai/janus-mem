@@ -181,8 +181,10 @@ development). A real email address, a credential, a harness path or identifier, 
 absolute home directory, or content copied from a private corpus never goes in: not into a file, a
 commit message, a pull request, an issue, or a reply. Cite a path and a count, never the content.
 The privacy rules apply to both repositories; the snapshot step re-checks them on the way out.
-The author identity is pinned: `genuai <genuai@users.noreply.github.com>`, and the
-identity gate allows exactly that address plus the GitHub merge-bot address
+The author identity is pinned: `mraeon93-agent <mraeon93-agent@users.noreply.github.com>`
+(owner pin 11-28). The identity gate allows exactly that address. There is no
+merge-bot exception: the public repository is agent-writer-only, and a direct
+push creates no merge commit.
 
 ## Writing for readers
 

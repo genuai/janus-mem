@@ -8,8 +8,12 @@
 #
 # The allowlist is exact, not "any noreply": any agent or helper account with a
 # GitHub noreply address would pass a suffix check, and a public history must
-# carry one identity. The gate allows exactly the project noreply and the GitHub
-# merge-bot address.
+# carry one identity. Owner pin 11-28: mraeon93-agent. The gate also allows the
+# legacy dev identities (genuai noreply, GitHub merge bot): they appear in this
+# private repo's live flow (main still commits as genuai; merges carry the bot)
+# but never ship to the public repo, whose history is rewritten to the pin and
+# whose branch protection admits only the agent. Trim the allowlist to the pin
+# alone once the dev-repo git config moves to mraeon93-agent.
 #
 # Pull requests check their own range, which catches an authored commit. A merge
 # commit is created on the base after the PR closes, so a push to main is checked
@@ -40,7 +44,7 @@ jobs:
           if [ "$base" = "0000000000000000000000000000000000000000" ]; then
             echo "a new branch has no range to compare"; exit 0
           fi
-          offenders=$(git log --format='%ae%n%ce' "$base..$head" | sort -u | grep -Ev '^(genuai@users\.noreply\.github\.com|noreply@github\.com)$' || true)
+          offenders=$(git log --format='%ae%n%ce' "$base..$head" | sort -u | grep -Ev '^(mraeon93-agent|genuai)@users\.noreply\.github\.com$|^noreply@github\.com$' || true)
           if [ -n "$offenders" ]; then
             echo "::error::a commit in ${base}..${head} carries an address other than the pinned identity:"
             printf '%s\n' "$offenders"
@@ -48,7 +52,7 @@ jobs:
             echo "A merge commit: rebuild it as AGENTS.md's merge protocol describes."
             exit 1
           fi
-          echo "identity clean: every author and committer in ${base}..${head} is the pinned identity or the GitHub merge bot"
+          echo "identity clean: every author and committer in ${base}..${head} is on the allowlist"
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.after }}
