@@ -683,7 +683,7 @@ blend      = α · semantic + (1 − α) · lexical            α = 0.5 (0.0 if 
 hits       = Σ idf(t) for t in Q ∩ T ∩ V
 total      = Σ idf(t) for t in Q ∩ V
 title_cov  = hits / total                                = 0 when total is 0
-title_boost = clamp(1 + w · title_cov, 1.0, 2.0)         w = [scoring] title_boost, default 1.0
+title_boost = clamp(1 + w · title_cov, 1.0, 2.0)         w = [scoring] title_boost, default 0.0
 relevance  = blend · title_boost                         ∈ [0, 2]
 authority  = AUTHORITY[type] · STATUS_FACTOR[status]
 decay      = exp(−ln(2) · age_days / half_life_days)     = 1.0 if timeless or half_life ≤ 0
@@ -706,7 +706,7 @@ final      = relevance · authority · decay · corpus · aggregate
 - **The title boost is weighted by rarity.** `Q` is the set of distinct **content** query terms — the term set the scorer uses, from which function words are dropped (2026-11-24, R4-2) — `T` the distinct terms of the document title, and `V` the terms the index holds. A rare query term in the title counts more than a common one, so a title needs no stoplist.
 - **A leading date is not a topic.** The boost tokenizes the title after `strip_leading_date`, so `2024-12-01-redis-cache` does not match a query for `2024`. The stored title keeps its date: the stored title is identity (§6.4). This is a query-time rule; no index format changes.
 - **The boost is computed once per document per query**, beside the document list, and indexed inside the chunk loop. It never runs per chunk.
-- **`[scoring] title_boost` is clamped to `[0, 1]`** with a config warning, and the warning is tested on the configured value. `0.0` reproduces the pre-boost ranking exactly. `facts` passes `1.0`, because an authority-ordered list cannot be reordered by a multiplier.
+- **`[scoring] title_boost` is clamped to `[0, 1]`** with a config warning, and the warning is tested on the configured value. `0.0` reproduces the pre-boost ranking exactly and is the shipped default: the 2026-11-28 run on a real vault measured 17 of 18 questions at `1.0` and 18 of 18 at `0.0`, because a date-titled document cannot earn the boost while a title that restates the query earns up to 2.0 (v2 §1, `docs/corpus-config.md` §3). `facts` passes `1.0`, because an authority-ordered list cannot be reordered by a multiplier.
 - **Retrieval is candidate-scoped.** The scorer signature is effectively `score(query, candidates: Option<&CandidateSet>)`, where a candidate set is a bitset or sorted `ChunkId` list. v1 always passes `None` (all chunks). This exists so a future graph expansion, tag filter, or “only these docs” restriction reuses the exact same scoring path instead of growing a second one (§8.9).
 - `age_days` uses `effective_from` (falling back to `date`) and the injected `DecayBasis.today`, clamped at 0 (future-dated docs get decay = 1.0). For a document with no date, `age_days` is the corpus median of the same anchor across every document in the generation, and `1.0` when none is dated (§6.3). That median is built once per query, before `--types`, `--tags` or `--scope`, so a filter never changes another document's score. Under `[decay] undated = "none"` such a document has no `age_days` and decays `1.0`. Under `[decay] undated = "age"` its age is `undated_age_days`, which a timeless type, a half-life of zero and `--decay-half-life` still overrule, because they decide decay before the age is read.
 - `as_of` requests bypass the status gate and set `decay = 1.0`; inclusion is decided by the valid-time window alone. The response still reports declared and effective status so the agent can see what the document's standing was.
@@ -1715,7 +1715,7 @@ max_chars = 1800
 overlap = 0.15
 
 [scoring]
-title_boost = 1.0             # weight in [0, 1]; 0.0 reproduces the pre-boost ranking
+title_boost = 0.0             # weight in [0, 1]; 0.0 reproduces the pre-boost ranking (default)
 aggregate = "max"             # max | max_plus_top | coverage; default max
 top_weight = 0.10             # max_plus_top weight, default 0.10; 0 or less is neutral
 coverage_weight = 0.15        # coverage weight, default 0.15; 0 or less is neutral

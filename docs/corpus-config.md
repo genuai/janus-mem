@@ -184,6 +184,23 @@ decision, with its own date. Those three rungs never fade. An agent reads the
 same rule in the MCP `instructions` string, which the server sends when a client
 connects.
 
+### The title boost, and when to switch it off
+
+`[scoring] title_boost` multiplies a document's relevance when the document's
+title carries the query's rare terms. The shipped weight is `0.0`. It was `1.0`
+until 2026-11-28, and that run on a 2,815-document vault is why it moved.
+
+**The finding it prevents.** A title stripped of a leading date cannot earn the
+boost. So a vault of date-titled journal entries is ranked as if every entry had
+no title, while a digest whose title restates the question earns up to 2.0. On
+the measured vault, turning the boost off moved 17 of 18 questions to 18 of 18:
+three rows improved and none got worse.
+
+Keep the boost at `1.0` for a corpus of descriptively titled notes, where the
+title holds vocabulary the body does not repeat. Check first: a title that is a
+bare date earns nothing, and `janus doctor` reports `title_boost_penalty` when
+more than a fifth of the corpus is in that state.
+
 ## 4. Decide the undated rule, and know which one you shipped
 
 A document with no date must still be scored. `[decay] undated` takes three

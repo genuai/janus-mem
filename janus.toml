@@ -156,7 +156,14 @@ overlap = 0.15
 # title carries the rare query terms is multiplied by
 # 1 + title_boost · (matched rare terms / query terms), and never above 2.0.
 # 0.0 disables the boost and reproduces the pre-boost ranking.
-title_boost = 1.0
+#
+# 0.0 since 2026-11-28: the reach run on a real vault measured the boost as a
+# net loss. At 1.0 an 18-row bank read 17 of 18 in corpus-vocabulary phrasing;
+# at 0.0 it read 18 of 18, three rows improved and none got worse. A document
+# titled with a date earns nothing from the boost, so a dated journal entry
+# loses to a digest whose title restates the question. A vault of descriptively
+# titled notes may still want 1.0; keep the knob and measure your own corpus.
+title_boost = 0.0
 
 # How a document's chunks combine: `max` (the argmax chunk alone),
 # `max_plus_top`, or `coverage`. The calibration measured `max` best on nine

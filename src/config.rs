@@ -136,9 +136,18 @@ const MAX_FRESHNESS_INTERVAL_SECS: f64 = 86_400.0;
 
 /// Default weight of the title boost in `relevance` (§7.2, M4C §3.1).
 ///
-/// `1.0` is the full formula, so the largest boost is `2.0` on a title that
-/// carries every rare query term. `0.0` reproduces the pre-boost ranking.
-const DEFAULT_TITLE_BOOST: f64 = 1.0;
+/// `0.0` disables the boost and reproduces the pre-boost ranking. It is the
+/// shipped default because the 2026-11-28 reach run on a real vault measured the
+/// boost as a net loss: at `1.0` the 18-row bank read 17 of 18 in
+/// corpus-vocabulary phrasing, at `0.0` 18 of 18, with no row worse and three
+/// rows better (L5, L9, L12). The boost reads the title string, so a document
+/// titled with a date can earn nothing while a digest whose title restates the
+/// query earns up to 2.0.
+///
+/// A corpus of descriptively titled documents may still want `1.0`: the title
+/// then carries vocabulary the body may not repeat. That is a per-corpus
+/// decision, not a default (`docs/corpus-config.md` §3).
+const DEFAULT_TITLE_BOOST: f64 = 0.0;
 
 /// Default number of documents the strict query must return (§7.2, R3-2).
 const DEFAULT_MIN_RESULTS: usize = 3;
@@ -3000,16 +3009,16 @@ mod tests {
     // ────────────────────────────── title boost ──────────────────────────
 
     #[test]
-    fn the_title_boost_defaults_to_the_full_formula() {
+    fn the_title_boost_defaults_to_zero() {
         let config = parse("");
-        assert_eq!(config.scoring.title_boost, 1.0);
+        assert_eq!(config.scoring.title_boost, 0.0);
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
 
     #[test]
     fn the_title_boost_is_read_from_the_scoring_table() {
-        let config = parse("[scoring]\ntitle_boost = 0.0\n");
-        assert_eq!(config.scoring.title_boost, 0.0);
+        let config = parse("[scoring]\ntitle_boost = 1.0\n");
+        assert_eq!(config.scoring.title_boost, 1.0);
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
 
@@ -3030,7 +3039,7 @@ mod tests {
     #[test]
     fn a_nan_title_boost_warns_and_uses_the_default() {
         let config = parse("[scoring]\ntitle_boost = nan\n");
-        assert_eq!(config.scoring.title_boost, 1.0);
+        assert_eq!(config.scoring.title_boost, 0.0);
         assert!(
             config
                 .warnings
@@ -3039,6 +3048,12 @@ mod tests {
             "{:?}",
             config.warnings
         );
+    }
+
+    #[test]
+    fn an_empty_scoring_table_keeps_the_zero_default() {
+        let config = parse("[scoring]\nmin_results = 3\n");
+        assert_eq!(config.scoring.title_boost, 0.0);
     }
 
     // ───────────────────────────── corpus id ─────────────────────────────
