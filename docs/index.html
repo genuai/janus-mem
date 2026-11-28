@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>janus-mem: local memory and time-aware search for AI agents</title>
+<meta name="description" content="janus-mem is a local-first temporal knowledge engine for AI agents. One Rust binary indexes a folder of Markdown and answers with the document that is still true today, or the one that was true on a date you name.">
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.55; }
+  img { width: 100%; border-radius: 8px; margin: 1rem 0; }
+  pre { background: rgba(127,127,127,.12); padding: .8rem 1rem; border-radius: 8px; overflow-x: auto; }
+  code { font-family: ui-monospace, monospace; }
+  p code, li code { background: rgba(127,127,127,.15); padding: .1em .3em; border-radius: 4px; }
+  a { color: #7c5cff; }
+  .tag { display: inline-block; font-size: .8rem; border: 1px solid; border-radius: 99px; padding: .1em .6em; margin-right: .4em; }
+  .meta { font-size: .85rem; opacity: .7; }
+</style>
+</head>
+<body>
+<main>
+<h1>janus-mem</h1>
+<p>Local-first temporal knowledge engine for AI agents. One Rust binary indexes a
+folder of Markdown and answers with the document that is still true today, or the
+one that was true on a date you name. Every answer cites its source document.
+Your files stay in git; nothing leaves your machine.</p>
+<img src="assets/intro-poster.jpg" alt="janus-mem: tired of your agent remembering old decisions?">
+<p>
+<span class="tag">Rust</span><span class="tag">local-first</span><span class="tag">temporal retrieval</span><span class="tag">MCP server</span>
+</p>
+<p class="meta">Docs for v0.4.2 · updated 2026-11-28</p>
+
+<h2>Quickstart</h2>
+<p>From zero to a working index, on a copy of your notes:</p>
+<pre>scripts/install.sh                 # build with embeddings, verified
+janus --vault ~/notes-copy init
+janus --vault ~/notes-copy index
+janus --vault ~/notes-copy search "cache strategy"</pre>
+<p>Or download a release tarball from the <a href="https://github.com/genuai/janus-mem/releases">releases page</a>
+(four platforms, SHA256SUMS included), then run the same three <code>janus</code> commands.</p>
+<p>Full quickstart, including the four frontmatter keys worth writing: <a href="getting-started/">Get started</a>.</p>
+
+<h2>Docs</h2>
+<ul>
+  <li><a href="getting-started/">Get started</a> - install, first index, frontmatter keys</li>
+  <li><a href="SUMMARY/">SUMMARY</a> - what the project is and does, in one file</li>
+  <li><a href="philosophy/">Philosophy</a> - why local, why temporal, why Markdown</li>
+  <li><a href="architecture/">Architecture</a> - how the binary works</li>
+  <li><a href="runtime/">Runtime</a> - what each command does</li>
+  <li><a href="corpus-config/">Corpus config</a> - <code>janus.toml</code> settings</li>
+  <li><a href="mcp-clients/">MCP clients</a> - connect a coding agent</li>
+  <li><a href="releasing/">Releasing</a> - how versions ship</li>
+</ul>
+<p>Also in the repo: <a href="https://github.com/genuai/janus-mem/blob/main/README.md">README</a>,
+<a href="https://github.com/genuai/janus-mem/blob/main/SPEC.md">SPEC.md</a> (the design authority),
+and the <a href="https://github.com/genuai/janus-mem/tree/main/docs">design breakdowns</a>.</p>
+
+<h2>For agents</h2>
+<p>janus-mem ships an MCP server: point your agent at a vault and it gets
+time-aware retrieval with citations. See <a href="mcp-clients/">MCP clients</a>.
+Machine-readable overview: <a href="llms.txt">llms.txt</a>.</p>
+
+<p>Repository: <a href="https://github.com/genuai/janus-mem">genuai/janus-mem</a></p>
+</main>
+</body>
+</html>

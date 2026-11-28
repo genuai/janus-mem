@@ -175,9 +175,12 @@ decisions:
 
 ## Public repository
 
-This repository is public. A real email address, a credential, a harness path or identifier, an
+This repository is private. It supplies release snapshots to the public repository
+`genuai/janus-mem` (two-repo pattern, 11-28: public = snapshots only, private = all
+development). A real email address, a credential, a harness path or identifier, an
 absolute home directory, or content copied from a private corpus never goes in: not into a file, a
 commit message, a pull request, an issue, or a reply. Cite a path and a count, never the content.
+The privacy rules apply to both repositories; the snapshot step re-checks them on the way out.
 The author identity is pinned: `genuai <genuai@users.noreply.github.com>`, and the
 identity gate allows exactly that address plus the GitHub merge-bot address
 
@@ -197,6 +200,19 @@ copywriting rules, not the terse plan voice: README, `docs/*.md` guides, MCP
 
 Plans, phase logs, decisions and commit message bodies stay terse and
 structured: they are engineering records, and a reader scans them.
+
+## Docs freshness
+
+The docs site (the `docs/` folder, served by GitHub Pages on the public repo)
+publishes from the release snapshot: it always documents the released version.
+Three rules keep it from rotting:
+
+- A PR that changes behavior, the CLI, or config must update `docs/` in the
+  same PR. CI flags a PR that touches `src/` without `docs/`.
+- Docstrings (rustdoc) are the code-API truth; `docs/` is the user-workflow
+  truth. When the two disagree, fix both in the same PR.
+- `docs/llms.txt` and `docs/robots.txt` are part of the docs face. A PR that
+  adds or renames a docs page updates `llms.txt` in the same PR.
 
 ## Where decisions go
 

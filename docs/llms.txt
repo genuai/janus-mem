@@ -1,0 +1,23 @@
+# janus-mem
+
+> Local-first temporal knowledge engine for AI agents. One Rust binary indexes a
+> folder of Markdown and answers with the document that is still true today, or
+> the one that was true on a date you name. Every answer cites its source
+> document. Files stay in git; nothing leaves the machine.
+
+## Docs
+
+- [Get started](https://genuai.github.io/janus-mem/getting-started/): install, first index, the four frontmatter keys
+- [SUMMARY](https://genuai.github.io/janus-mem/SUMMARY/): what the project is and does
+- [Philosophy](https://genuai.github.io/janus-mem/philosophy/): why local, why temporal, why Markdown
+- [Architecture](https://genuai.github.io/janus-mem/architecture/): how the binary works
+- [Runtime](https://genuai.github.io/janus-mem/runtime/): what each command does
+- [Corpus config](https://genuai.github.io/janus-mem/corpus-config/): janus.toml settings
+- [MCP clients](https://genuai.github.io/janus-mem/mcp-clients/): connect a coding agent to a vault
+
+## Repository
+
+- [README](https://github.com/genuai/janus-mem/blob/main/README.md)
+- [SPEC.md](https://github.com/genuai/janus-mem/blob/main/SPEC.md) - the design authority
+- [Releases](https://github.com/genuai/janus-mem/releases) - four platforms, SHA256SUMS
+- [llms-full source tree](https://github.com/genuai/janus-mem/tree/main/docs)
