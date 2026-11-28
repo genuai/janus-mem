@@ -37,14 +37,14 @@ expression: strip_title_boost(snapshot_json(&unboosted))
       "rel_path": "decisions/2024-12-01-redis-cache.md",
       "scope": "global",
       "scores": {
-        "authority": 1.5,
+        "authority": 1.3,
         "decay": 1.0,
-        "final": 0.9807165151145152,
+        "final": 0.8499543130992465,
         "lexical": 0.6538110100763435,
         "relevance": 0.6538110100763435,
         "semantic": 0.0,
         "status_factor": 1.0,
-        "type_authority": 1.5
+        "type_authority": 1.3
       },
       "shared_with": [],
       "span": [
@@ -76,14 +76,14 @@ expression: strip_title_boost(snapshot_json(&unboosted))
       "rel_path": "decisions/2025-02-01-cache-revisited.md",
       "scope": "global",
       "scores": {
-        "authority": 1.5,
+        "authority": 1.3,
         "decay": 1.0,
-        "final": 0.9778324675164126,
+        "final": 0.847454805180891,
         "lexical": 0.6518883116776084,
         "relevance": 0.6518883116776084,
         "semantic": 0.0,
         "status_factor": 1.0,
-        "type_authority": 1.5
+        "type_authority": 1.3
       },
       "shared_with": [],
       "span": [
@@ -115,14 +115,14 @@ expression: strip_title_boost(snapshot_json(&unboosted))
       "rel_path": "decisions/2024-11-02-postgres-cache.md",
       "scope": "global",
       "scores": {
-        "authority": 1.5,
+        "authority": 1.3,
         "decay": 1.0,
-        "final": 0.9754420203514008,
+        "final": 0.8453830843045473,
         "lexical": 0.6502946802342672,
         "relevance": 0.6502946802342672,
         "semantic": 0.0,
         "status_factor": 1.0,
-        "type_authority": 1.5
+        "type_authority": 1.3
       },
       "shared_with": [],
       "span": [

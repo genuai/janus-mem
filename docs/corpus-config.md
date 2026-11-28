@@ -155,6 +155,32 @@ The hint is consulted only when frontmatter declares no type, and the longest
 matching pattern wins, so a nested folder can refine a broad one. A bare
 `folder/` form matches that directory anywhere in the tree.
 
+### The four names every agent vault needs
+
+Some files are conventions, not notes, and they almost never carry frontmatter.
+Type them by name, in addition to the folders:
+
+```toml
+[paths]
+"AGENTS.md" = "spec"
+"CLAUDE.md" = "spec"
+"SPEC.md" = "spec"
+"README.md" = "spec"
+```
+
+**The finding it prevents.** On the measured vault, `AGENTS.md` answers three
+questions and carried no frontmatter, so it resolved to `note` at 0.90 while a
+digest that restated it resolved to `spec` at 1.35. One line per name fixes it.
+`janus doctor` reports `untyped_doc_convention` and names the line to add.
+
+**One file, one identity.** `CLAUDE.md` is often a symlink to `AGENTS.md`. The
+walk admits a file symlink whose target is inside the corpus, and it admits it
+once: a second path to the same file is skipped as `symlinked_duplicate` and
+counted in the scan summary. Without that rule one file holds two result slots
+and two identities, and every count that follows overstates what the corpus
+holds. Two independent copies with identical bytes are still two documents; only
+a link is one file.
+
 ## 3. Check that the authority order matches what you want to be true
 
 `[authority]` is a claim about which document wins when two documents disagree.
@@ -168,10 +194,21 @@ journals at 1.00, so a summary note outranked the record it summarised:
 
 ```toml
 [authority]
-decision = 1.50
+decision = 1.30
 journal = 1.10
 finding = 1.00
 ```
+
+The default table is narrow: 0.90 to 1.30, one step of at least 0.05 between
+neighbours. A wide spread lets a type out-vote content. On the 2026-11-28 run a
+journal entry that stated a rule scored 15% higher on raw matched text than the
+digest that restated it, and still ranked below it, because `spec` 1.35 against
+`journal` 1.00 is a 35% multiplier. At 1.12 the entry wins by 2.6%.
+
+That margin is a prior correction, not a rule. Two documents can sit within 3% of
+each other, and one edit to either moves the answer. Keep the table monotone so
+any order that reads it directly is preserved, and change a weight only when the
+order is wrong for the whole corpus.
 
 Read the list as a sentence: "when these two disagree, I want the first one to
 win". Then check the two or three questions where that claim is not obviously
@@ -183,6 +220,23 @@ note that turns out to matter is worth restating as a principle, a spec or a
 decision, with its own date. Those three rungs never fade. An agent reads the
 same rule in the MCP `instructions` string, which the server sends when a client
 connects.
+
+### The title boost, and when to switch it off
+
+`[scoring] title_boost` multiplies a document's relevance when the document's
+title carries the query's rare terms. The shipped weight is `0.0`. It was `1.0`
+until 2026-11-28, and that run on a 2,815-document vault is why it moved.
+
+**The finding it prevents.** A title stripped of a leading date cannot earn the
+boost. So a vault of date-titled journal entries is ranked as if every entry had
+no title, while a digest whose title restates the question earns up to 2.0. On
+the measured vault, turning the boost off moved 17 of 18 questions to 18 of 18:
+three rows improved and none got worse.
+
+Keep the boost at `1.0` for a corpus of descriptively titled notes, where the
+title holds vocabulary the body does not repeat. Check first: a title that is a
+bare date earns nothing, and `janus doctor` reports `title_boost_penalty` when
+more than a fifth of the corpus is in that state.
 
 ## 4. Decide the undated rule, and know which one you shipped
 

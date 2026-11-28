@@ -281,7 +281,7 @@ fn scan_json_is_a_versioned_report_with_one_entry_per_document() {
 
     // The compatibility map keeps the type and the keys v0.1.0 published.
     let skipped = report["skipped"].as_object().expect("skipped map");
-    assert_eq!(skipped.len(), 7);
+    assert_eq!(skipped.len(), 8);
     assert_eq!(skipped["config_exclude"], 1, "archive/private/secret.md");
     assert_eq!(skipped["hidden"], 1, ".hidden.md");
     // janus.toml and decisions/draft.txt are the two non-Markdown files.
@@ -692,4 +692,56 @@ fn case_3_1_the_metadata_numbers_reconcile_on_a_small_vault() {
         .stdout(predicate::str::contains(
             "metadata: 1 typed, 2 dated, 1 undated (33%)",
         ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_pair_is_one_document_and_one_counted_skip() {
+    // `CLAUDE.md` is a symlink to `AGENTS.md` on the measured vault, and it used
+    // to become a second document with its own identity (v2 §2). One file holds
+    // one slot, the scan summary counts the skip, and two runs are identical.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("janus.toml"),
+        "index_dir = \".janus\"\ncorpus_id = \"link\"\n",
+    )
+    .unwrap();
+    fs::write(root.join("AGENTS.md"), "# Agents\n\nwrite plainly.\n").unwrap();
+    std::os::unix::fs::symlink(root.join("AGENTS.md"), root.join("CLAUDE.md")).unwrap();
+
+    let report = scan_json_here(root);
+    let docs = report["docs"].as_array().expect("docs");
+    assert_eq!(docs.len(), 1, "{report}");
+    assert_eq!(docs[0]["rel_path"], "AGENTS.md", "{report}");
+    assert_eq!(report["skipped"]["symlinked_duplicate"], 1, "{report}");
+    assert_eq!(
+        skip_row(&report, "symlinked_duplicate")["entries"],
+        1,
+        "{report}"
+    );
+
+    let mut one = scan_json_here(root);
+    let mut two = scan_json_here(root);
+    // `taken_ms` is the one field that may differ; everything else must not.
+    one["taken_ms"] = serde_json::json!(0);
+    two["taken_ms"] = serde_json::json!(0);
+    assert_eq!(one, two, "two scans of one vault must agree");
+}
+
+/// Runs `scan --json` against a vault path.
+fn scan_json_here(root: &Path) -> Value {
+    let output = janus()
+        .arg("--vault")
+        .arg(root)
+        .arg("scan")
+        .arg("--json")
+        .output()
+        .unwrap();
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|err| {
+        panic!(
+            "stdout is not JSON ({err}):\n{}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    })
 }

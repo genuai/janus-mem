@@ -85,23 +85,23 @@ fn an_unknown_type_and_status_rank_as_their_relevance_says() {
     );
 
     // Unknown type and status are neutral: 1.00 × 1.00 = 1.00.
-    // A plain note is 0.90 × 1.00 = 0.90.
+    // A plain note is 0.95 × 1.00 = 0.95.
     assert_eq!(
         unknown["scores"]["type_authority"],
         serde_json::json!(UNKNOWN_TYPE_AUTHORITY)
     );
     assert_eq!(unknown["scores"]["status_factor"], serde_json::json!(1.0));
-    assert_eq!(plain["scores"]["type_authority"], serde_json::json!(0.90));
+    assert_eq!(plain["scores"]["type_authority"], serde_json::json!(0.95));
     assert_eq!(plain["scores"]["status_factor"], serde_json::json!(1.0));
 
-    // The unknown document therefore wins by 1.00 / 0.90 = 1.111…, and must
+    // The unknown document therefore wins by 1.00 / 0.95 = 1.0526…, and must
     // rank first. Before the change the factor was 0.80 × 0.80 = 0.64.
     assert_eq!(result_paths(&report), vec![UNKNOWN, PLAIN]);
 
     let final_ratio = unknown["scores"]["final"].as_f64().expect("final")
         / plain["scores"]["final"].as_f64().expect("final");
     assert!(
-        (final_ratio - 1.0 / 0.90).abs() < 1e-12,
+        (final_ratio - 1.0 / 0.95).abs() < 1e-12,
         "final ratio {final_ratio} must be the authority ratio: {report}"
     );
 

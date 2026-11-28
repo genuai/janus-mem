@@ -2149,7 +2149,7 @@ mod tests {
         let view = ScoreDoc::from(&document);
         assert_eq!(view.rel_path, "decisions/2024-10-03-cache.md");
         assert_eq!(view.type_name, "decision", "the adr alias is resolved");
-        assert_eq!(view.type_spec.authority, 1.5);
+        assert_eq!(view.type_spec.authority, 1.30);
         assert_eq!(view.status, Status::Draft);
         assert_eq!(view.scope, "org:acme", "resolution normalises the scope");
         assert_eq!(

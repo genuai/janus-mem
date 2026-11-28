@@ -54,13 +54,19 @@ proposal = "idea"
 [authority]
 # Canonical type -> multiplier applied after relevance. Merged over defaults.
 # An unlisted type is neutral at 1.00, not fail-low.
-decision = 1.50
-spec = 1.35
-principle = 1.20
-finding = 1.10
+#
+# Narrow and monotone since 2026-11-28 (v2 §3). The spread was 0.85 to 1.50 and
+# a spec multiplier of 1.35 could out-vote a 15% content win: on the reach run a
+# journal entry with the highest raw lexical score in its result set lost to a
+# digest that restated its rule. At 1.12 the entry wins by 2.6%. The order is
+# unchanged, so an authority-ordered list reads the same sequence.
+decision = 1.30
+spec = 1.12
+principle = 1.10
+finding = 1.05
 journal = 1.00
-note = 0.90
-idea = 0.85
+note = 0.95
+idea = 0.90
 
 [decay]
 # Global half-life in days. 0 disables time decay globally.
@@ -156,7 +162,28 @@ overlap = 0.15
 # title carries the rare query terms is multiplied by
 # 1 + title_boost · (matched rare terms / query terms), and never above 2.0.
 # 0.0 disables the boost and reproduces the pre-boost ranking.
-title_boost = 1.0
+#
+# 0.0 since 2026-11-28: the reach run on a real vault measured the boost as a
+# net loss. At 1.0 an 18-row bank read 17 of 18 in corpus-vocabulary phrasing;
+# at 0.0 it read 18 of 18, three rows improved and none got worse. A document
+# titled with a date earns nothing from the boost, so a dated journal entry
+# loses to a digest whose title restates the question. A vault of descriptively
+# titled notes may still want 1.0; keep the knob and measure your own corpus.
+title_boost = 0.0
+
+# BM25 constants. Query-time only: the index stores term frequencies and chunk
+# lengths, never a score, so changing either needs no rebuild.
+#
+# `bm25_b` is length normalization in [0, 1]. `1.0` is full normalization, so a
+# short chunk is rewarded; `0.0` removes the length term. `bm25_k1` is
+# term-frequency saturation in (0, 3]: a larger value lets repetition keep adding
+# to a score. Both shipped values are unchanged from the constants they replaced.
+#
+# Measured 2026-11-28 (v2 §4): a nine-cell sweep over b and the aggregate mode put
+# the L9 primary target in the top 3 in no cell without moving another row, so
+# nothing shipped. The knobs exist so a corpus can run its own sweep.
+bm25_b = 0.75
+bm25_k1 = 1.2
 
 # How a document's chunks combine: `max` (the argmax chunk alone),
 # `max_plus_top`, or `coverage`. The calibration measured `max` best on nine
