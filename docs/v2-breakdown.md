@@ -375,11 +375,243 @@ the work that would earn the headline instead of implying v2 does.
 
 - A reader. Every number here is a rank. R4's **C** and **D** are still open.
 - Semantic ranking. The run used a lexical build, so `alpha = 0` throughout.
-- The vault after V2-1. Owner-words at `title_boost = 0.0` has never been run (**G1**).
+- The vault after V2-1. Owner-words at `title_boost = 0.0` was closed by **G1** (§11): 11 of 18.
 - Any claim that these five items reach 18 / 18 in owner-words. Four of six misses are word-choice
   failures, and no item in §1 to §5 addresses them.
 
 ## 11. Implementation logs
 
-Empty. A phase writes its log here when it merges: what changed, the numbers, the size, and what was
-deliberately left out.
+A phase writes its log here: what changed, the numbers, the size, and what was deliberately left out.
+
+**The state after the wave**, reference vault, 18-row bank, both phrasings:
+
+| state | corpus A | corpus primary | owner A | owner primary | B (query-level) | L9 primary | L12 answering |
+|---|---|---|---|---|---|---|---|
+| 2026-11-28 recorded, `title_boost = 1.0` | 17 / 18 | 16 / 18 | 12 / 18 | 9 / 18 | 12 / 12 | 12 | 4 |
+| G1, `title_boost = 0.0` | 18 / 18 | 16 / 18 | 11 / 18 | 9 / 18 | 12 / 12 | 12 | 2 |
+| after V2-1 | 18 / 18 | 16 / 18 | 11 / 18 | 9 / 18 | 12 / 12 | 11 | 2 |
+| after V2-3 | 18 / 18 | 16 / 18 | 11 / 18 | 9 / 18 | 12 / 12 | 15 | **1** |
+| after V2-2 | 18 / 18 | 16 / 18 | **12 / 18** | **11 / 18** | 12 / 12 | 15 | **1** |
+| after V2-4 (close) | 18 / 18 | 16 / 18 | **12 / 18** | **11 / 18** | 12 / 12 | 15 | **1** |
+
+Private six: 6 / 6 in both phrasings at every state. B is measured at query level — no result with
+`status = superseded` in the top 3 or top 10 of any R4 row — because R4's per-question
+`superseded_docs` keys live outside this repository. It is a proxy for the layer, stricter than an
+agent's reading list and blind to a document an agent opens below rank 10.
+
+**The reference vault's config after the wave.** Four changes, all reversible and all recorded here
+because the vault is not in this repository:
+
+| key | before | after | why |
+|---|---|---|---|
+| `[scoring] title_boost` | `0.0` | `0.0` | the owner set it on 2026-11-28; V2-1 ships that value |
+| `[authority]` | explicit `1.50 / 1.35 / 1.20 / 1.00 / 1.00 / 0.90 / 0.85` | the new defaults, `1.30 / 1.12 / 1.10 / 1.05 / 1.00 / 0.95 / 0.90` | V2-3; the block still names its vault-specific type |
+| `[paths]` | no name rules | `"AGENTS.md" = "spec"`, `"CLAUDE.md" = "spec"`, `"SPEC.md" = "spec"` | V2-2; `README.md` is left commented, per the finding below |
+| index | 2 824 documents | 2 825 documents, one `CLAUDE.md` pair collapsed | V2-2's walk change |
+
+No `[scoring] bm25_b` or `bm25_k1` line: V2-4 shipped nothing but the knobs.
+
+### G1 — owner-words at `title_boost = 0.0` (2026-11-28)
+
+The column §0.1 said did not exist. One harness run, no product change: the reference vault already
+carried `title_boost = 0.0`, so the run measured the engine as the owner has it configured.
+
+Binary `janus 0.4.2+format-8` built from `fefa3a8`, default features (lexical only, `alpha = 0`),
+`require_terms = "off"`, index rebuilt by this binary (2 824 documents, 37 054 chunks, `format_version` 8).
+
+| Bank | owner-words | corpus-vocabulary |
+|---|---|---|
+| 18 rows, `title_boost = 1.0` | 12 / 18 | 17 / 18 |
+| 18 rows, `title_boost = 0.0` (**G1**) | **11 / 18** | **18 / 18** |
+| Primary target in top 3, 0.0 | 9 / 18 | 16 / 18 |
+| R4 B, query-level | 12 / 12 | 12 / 12 |
+
+**G1 is 11 of 18, not 12.** Turning the boost off costs one owner-words row and gains three
+corpus-vocabulary rows. The row it costs is **L8**, which falls from rank 3 to rank 85; the owner's
+words for that question occur in the document's title and not in its body, so the boost was acting as
+a vocabulary bridge there. Every other owner-words row holds or improves (L2 41 to 28, L5 42 to 11,
+L9 6 to 4, L10 43 to 42, L11 39 to 33, L12 absent from the top 50 to 37).
+
+Both phrasings were re-run at `1.0` to prove the comparison is the knob and not corpus drift: the
+owner-words run reproduces the 2026-11-28 table row for row, and the corpus-vocabulary run at `0.0`
+reproduces `results-corpus-notitleboost.jsonl` row for row.
+
+**Size.** 0 logic. One harness script (`eval/privacy/measure.py`, private) and this record.
+
+### V2-1 — The title boost becomes a measured default
+
+**Built.** `DEFAULT_TITLE_BOOST` is `0.0` and the shipped `janus.toml` follows, with the measurement
+date in the comment. `janus doctor` gains `title_boost_penalty`: when the weight is above zero and
+more than a fifth of the corpus has no title token after the leading date is stripped, one warning
+names the count and the setting, and none is emitted at `0.0`. `docs/corpus-config.md` §3 gains the
+paragraph, `SPEC.md` §7.2 and §17 the new default. Three goldens that record the M4C formula at a
+non-zero weight now pin that weight explicitly, so they keep proving the boost changes a score.
+
+**Numbers on the reference vault.** No row moves: the vault already ran `0.0`, so V2-1 changes what
+other users get, not this corpus. Corpus-vocabulary 18 / 18, owner-words 11 / 18, B 12 / 12.
+
+**The falsifier fired.** §1 says "any row worse than its 2026-11-28 rank at the phrasing where it
+passed: then the default stays 1.0". L8 passed owner-words at rank 3 and reads rank 85 at `0.0`. The
+ruling R1 (accepted) ships `0.0` anyway, and R0 gates on corpus-vocabulary, where nothing got worse.
+The trade is recorded rather than hidden: three corpus-vocabulary rows gained, one owner-words row
+lost, and the lost row is a vocabulary failure that fuzzy matching (v3) addresses and a title weight
+only papers over.
+
+**Size.** Logic 77 / 600, tests 137 / 900.
+
+### V2-3 — Authority stops out-voting content
+
+**Built.** The default table is `decision 1.30, spec 1.12, principle 1.10, finding 1.05, journal 1.00,
+note 0.95, idea 0.90`. Monotone, so `facts` keeps every order it produced; status is a separate
+factor, so B cannot move by construction. Shipped `janus.toml`, `SPEC.md` §6.6 and §17, and
+`docs/corpus-config.md` §3 follow.
+
+**L12, corpus-vocabulary phrasing, `--as-of 2026-12-01`, after the change:**
+
+| rank | document | type (authority) | lexical | final |
+|---|---|---|---|---|
+| **1** | the answering journal entry (2026-11-21) | journal (1.00) | 0.5602 | **0.5602** |
+| 2 | `_system/memory/MEMORY.md` | spec (1.12) | 0.4870 | 0.5454 |
+| 3 | `_system/engineering/seats/engineer-1.md` | note (0.95) | 0.5740 | 0.5453 |
+
+**The margin is 2.71%** over the nearest competitor, above the 1% the falsifier requires. The plan's
+arithmetic predicted 2.6%. Note what narrowed it: the `note` weight rises 0.90 to 0.95, so two
+engineer-seat notes land 0.01 below `MEMORY.md`. A single edit to either would move this row.
+
+**Rows that moved down in rank, both already outside the top 3:** owner-words L9 4 to 20, owner-words
+L12 37 to absent. The cause is the same raise: `note` and `idea` documents gained relative to a
+`journal` target. A verdicts are unchanged: corpus-vocabulary 18 / 18, owner-words 11 / 18, private
+six 6 / 6, B 12 / 12. One golden row moved on the hybrid fixture: a `note` with better matched text
+now outranks a `decision`. That is the intended direction.
+
+**Size.** Logic 124 / 600, tests 288 / 900 (cumulative with V2-1).
+
+### V2-2 — One file, one identity
+
+**Built.** The walk deduplicates on the vault-relative path of the file it reads. A plain file beats a
+link to it, the lexicographically first path wins among equals, and the loser is
+`SkipReason::SymlinkDuplicate`, present in `ORDER` and in the scan summary. Determinism holds because
+the decision is taken after a sort, not in walk order. No content-hash merge: two independent copies
+with identical bytes are still two documents. `janus doctor` gains `untyped_doc_convention`, and
+`docs/corpus-config.md` §2 states the four-name pattern and the one-file-one-identity rule.
+
+One deliberate deviation from §2's letter: the plan says "keep the lexicographically first `rel_path`".
+That rule keeps the *link* when the link's name sorts first (`alias.md` before `zulu.md`), and then the
+recorded `rel_path` names a link while the recorded `path` names the target, which is a mismatch a
+write would act on. A plain file now beats a link to it; among links to one target the lexicographic
+rule stands. The measured case (`CLAUDE.md -> AGENTS.md`) resolves the same way under both rules.
+
+**Numbers on the reference vault.** Two `symlinked_duplicate` skips: `CLAUDE.md` and one nested
+`CLAUDE.md`. `AGENTS.md` resolves to `spec` (1.12) instead of `note` (0.90), timeless instead of
+decaying. L1's top 3 holds three distinct files (before: ranks 2 and 3 were one file twice).
+Corpus-vocabulary 18 / 18 with the primary target in the top 3 on 16 rows; owner-words rises
+**11 to 12 of 18** because L2 answers `AGENTS.md` at rank 1 in both phrasings.
+
+**A finding for the four-name rule.** With `"README.md" = "spec"` in the vault's `[paths]`, a brand
+handoff `README.md` typed `spec` took L12's rank 1: 0.5654 against the journal entry's 0.5602, so the
+answering document reads rank 2 by 0.93% and the V2-3 margin goes under 1%. The reference vault
+therefore carries three of the four names (`AGENTS.md`, `CLAUDE.md`, `SPEC.md`) and leaves
+`README.md` commented with the reason: its product folders hold README files that are design handoffs,
+not doctrine, and this vault already types those folders. With three names, L12 is rank 1 by 2.71%.
+The documented pattern keeps all four; a corpus that puts doctrine in a root `README.md` wants it.
+
+**One cost to name.** On the reference vault the new check fires 16 times, every hit a nested
+`README.md` in a folder that no hint types (`AGENTS.md` is silent once its line is written). The rows
+are true and none is urgent: a vault that wants them quiet adds the four name rules, and a vault whose
+folder hints already type those folders adds them at the folder level. The check reports; it does not
+change a type.
+
+**Size.** Logic 227 / 600, tests 490 / 900 (cumulative with V2-1 and V2-3).
+
+### V2-4 — Length normalization becomes a knob, then a measurement
+
+**Built.** `[scoring] bm25_b` (in `[0, 1]`) and `bm25_k1` (in `(0, 3]`) reach the query path; a value
+outside its range, or a non-number, warns and falls back to the shipped value. Query-time only: the
+index stores term frequencies and chunk lengths, never a score, so no rebuild and no `format_version`
+change. `SPEC.md` §7.2, §17 and the shipped `janus.toml` follow.
+
+**The pre-declared sweep**, reference vault, both phrasings, 18 rows per cell. `L9p` is the rank of
+L9's primary target at corpus-vocabulary phrasing, `L12a` the rank of L12's answering document.
+
+| `b` | `aggregate` | corpus A | corpus primary | owner A | owner primary | `L9p` | `L12a` | rows worse than the shipped cell |
+|---|---|---|---|---|---|---|---|---|
+| **0.75** | **max** (shipped) | **18 / 18** | **16 / 18** | **12 / 18** | **11 / 18** | **15** | **1** | — |
+| 0.75 | max_plus_top | 18 / 18 | 16 / 18 | 11 / 18 | 10 / 18 | 15 | 1 | L4o, L10o |
+| 0.75 | coverage | 18 / 18 | 16 / 18 | 12 / 18 | 11 / 18 | 15 | 1 | L11c, L10o |
+| 0.5 | max | 18 / 18 | 16 / 18 | 12 / 18 | 11 / 18 | 17 | 1 | L4o, L5o, L6o |
+| 0.5 | max_plus_top | 18 / 18 | 16 / 18 | 11 / 18 | 10 / 18 | 20 | 1 | L4o, L5o, L10o |
+| 0.5 | coverage | 18 / 18 | 16 / 18 | 12 / 18 | 11 / 18 | 18 | 1 | L11c, L5o, L6o |
+| 0.25 | max | 18 / 18 | 16 / 18 | 10 / 18 | 9 / 18 | 27 | 1 | L11c, L4o, L5o, L6o |
+| 0.25 | max_plus_top | 18 / 18 | 16 / 18 | 10 / 18 | 9 / 18 | 27 | 1 | L4o, L5o, L6o |
+| 0.25 | coverage | 18 / 18 | 16 / 18 | 10 / 18 | 9 / 18 | 26 | 1 | L11c, L4o, L6o |
+
+**No cell qualifies, so nothing shipped but the knobs.** The rule was "the smallest change from today
+that puts the L9 primary target in the top 3 with no row worse". `L9p` never falls below 15 (best is
+`b = 0.75`, shipped), and every cell that lowers `b` loses at least one owner-words row: 12 of 18 at
+`b = 0.5`, 10 of 18 at `b = 0.25`. The §4 falsifier fires exactly as written: the length wall is a
+positions problem, not a length-normalization problem.
+
+**Size.** Logic 386 / 600, tests 639 / 900 (cumulative with V2-1, V2-2 and V2-3).
+
+### V2-5 trial — term positions, measured without a format change
+
+The owner's condition on R5 was "trial implementations first to see if worth building". This is that
+trial: a throwaway branch, never merged and deleted after the decision, that approximates term
+positions at query time. It reads the source file of each of the top 200 ranked documents, slices the
+winning chunk out of the body, tokenizes that slice, and multiplies `final` by two signals of the
+pre-declared shape:
+
+- **proximity**: the share of the query's content terms that fit inside one window of `W` tokens,
+  times the weight, capped at 1.25;
+- **opening**: the share of the query's content terms that occur in the first `N` tokens, times the
+  weight, capped at 1.25.
+
+The approximation is generous in one direction: it reads and tokenizes up to 200 files per query,
+which the indexed version does not do. So a measured overhead here is an upper bound on the
+mechanism the format change would add.
+
+**The cell table.** `L9p` is L9's primary target, `L12a` L12's answering document, `L12p` L12's primary
+target, all at corpus-vocabulary phrasing. "rows worse" lists every row whose rank rose at either
+phrasing, compared with the post-Wave-1 state above.
+
+| cell | `L9p` | `L12a` | `L12p` | corpus A | owner A | rows worse |
+|---|---|---|---|---|---|---|
+| off (post-Wave-1) | 15 | 1 | 27 | 18 / 18 | 12 / 18 | — |
+| prox w0.10 W16 | 15 | 1 | 30 | 18 / 18 | 12 / 18 | L4o, L9o, L11o, P6o |
+| prox w0.10 W32 | 15 | 1 | 32 | 18 / 18 | 12 / 18 | L11c, L9o, L11o, P6o |
+| prox w0.20 W8 | 15 | 1 | 30 | 18 / 18 | 12 / 18 | L11c, L9o, L11o, P6o |
+| prox w0.20 W16 | 13 | 1 | 32 | 18 / 18 | 12 / 18 | L4o, L9o, L11o, P6o |
+| prox w0.20 W32 | 13 | 1 | 33 | 18 / 18 | 12 / 18 | L11c, L11o, P6o |
+| open w0.10 N16 | 15 | 3 | 32 | 18 / 18 | 12 / 18 | L12c, L5o, L10o |
+| open w0.10 N32 | 14 | 3 | 28 | 18 / 18 | 12 / 18 | L12c, L10o |
+| open w0.20 N16 | 15 | 3 | 34 | 18 / 18 | 12 / 18 | L5c, L12c, L5o, L10o |
+| open w0.20 N32 | 10 | 3 | 28 | 18 / 18 | 12 / 18 | L5c, L11c, L12c, L1o, L9o, L10o |
+| open w0.20 N64 | 12 | 4 | 31 | **17 / 18** | 12 / 18 | L5c, L11c, L12c, L9o, L11o |
+| both w0.20 W16 N32 | **9** | 3 | 33 | 18 / 18 | 12 / 18 | L5c, L11c, L12c, L1o, L4o, L9o, L10o, L11o |
+
+**The decision rule, applied.**
+
+| condition | result |
+|---|---|
+| a rank-wall row reaches rank 1 or top 3 at corpus-vocabulary phrasing | **no.** Best `L9p` is 9 (from 15). `L12a` is 1 only where the signal does nothing, and 3 to 4 where the opening signal fires. `L12p` moves away from the top 3 in every cell |
+| no bank row ranks worse than its post-Wave-1 rank | **no.** Every non-zero cell makes between 2 and 8 rows worse |
+| query-time overhead under 2x | **yes.** 1.08x: 3.41 s to 3.69 s for 18 queries, best of 3 runs |
+
+**Verdict: FAIL.** Both conditions are required and neither holds. V2-5 is dropped; v2 closes with the
+four small fixes.
+
+**Why the signals cannot reach the wall, measured.** On the L9 corpus-vocabulary query the answering
+journal entry needs +17.2% to reach rank 3 (0.4132 against 0.4844). The proximity signal gives it
++7.3%: its winning chunk holds 6 of the query's 9 content terms, and the best 16-token window holds 4
+of them. The same signal gives the document above it +10.9%, so the gap widens rather than closes. No
+weight reaches the 1.25 cap for this document, because a cap needs 8 of 9 content terms inside one
+window of 16, and no chunk in the corpus holds that. The opening signal fires on the journal entry too,
+and it lifts its competitors more.
+
+**What this does not measure.** A per-chunk signal applied before aggregation, which could change
+which chunk wins a document. The trial applies the multiplier to the chunk that already won. On the
+L9 case that chunk already holds 6 of the 9 query terms, so the gap is not a chunk-selection artifact;
+on a corpus where the rule sits in a chunk that never wins, a per-chunk signal could score better than
+this trial shows. That is the one reason to revisit positions later with a different question.
+
+**Size.** Trial logic ~330 lines on a branch that is deleted. Nothing merges.
