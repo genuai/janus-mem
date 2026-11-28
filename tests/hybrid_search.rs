@@ -238,7 +238,7 @@ fn a_configured_alpha_is_reported_verbatim() {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(
         dir.path().join("janus.toml"),
-        "index_dir = \".janus\"\ncorpus_id = \"alpha\"\n\n[embedding]\nmodel = \"hash-64\"\nalpha = 0.35\n",
+        "index_dir = \".janus\"\ncorpus_id = \"alpha\"\n\n[embedding]\nmodel = \"hash-64\"\nalpha = 0.35\n\n[scoring]\ntitle_boost = 1.0\n",
     )
     .expect("write config");
     fs::write(
