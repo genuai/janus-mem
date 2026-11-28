@@ -1,0 +1,37 @@
+name: privacy-scan
+# Platform-enforced privacy gate (owner order 11-28). Fires on every push to the
+# public repo; cannot be skipped by any session, including the agent's.
+# Checks: commit identity allowlist + personal-info patterns + email domains.
+# This file is excluded from its own scan (the scanner is change-controlled:
+# owner + engineering review, branch-protected main).
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: identity allowlist
+        run: |
+          ALLOWED="mraeon93-agent@users.noreply.github.com"
+          BAD=$(git log --format='%ae %ce' | sort -u | grep -v "^$ALLOWED $ALLOWED$" || true)
+          if [ -n "$BAD" ]; then echo "::error::non-agent commit identity: $BAD"; exit 1; fi
+          echo "identity OK (agent noreply only)"
+      - name: personal-info + email scan
+        run: |
+          # -z / -0: filenames with spaces and non-ASCII characters exist in the fixtures.
+          # Fail closed: if any file cannot be read, the scan is incomplete, so exit non-zero.
+          git ls-files -z | grep -zv '^\.github/workflows/privacy-scan\.yml$' | xargs -0 -r cat > /tmp/tree.txt
+          R1="ronqu"; R2="illo"
+          PAT="$R1$R2|/Users/martin|/Users/cso|C:\\\\Users|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16,}|xoxb-[A-Za-z0-9]{8,}|BEGIN [A-Z ]+PRIVATE KEY|AIza[0-9A-Za-z_-]{20,}|@gmail\.com|@icloud\.com|@outlook\.com|@proton\.me|quarrybank"
+          HITS=$(grep -a -i -n -E "$PAT" /tmp/tree.txt | head -25)
+          if [ -n "$HITS" ]; then echo "::error::personal-info hits:"; echo "$HITS"; exit 1; fi
+          SAFE="users.noreply.github.com|noreply@github.com|example\.com|example\.org"
+          EMAILS=$(grep -a -o -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*\.[A-Za-z0-9.-]+' /tmp/tree.txt | sort -u)
+          UNSAFE=$(echo "$EMAILS" | grep -v -E "$SAFE" | grep -v -E '^[a-z0-9]+@[0-9]+(\.[0-9]+)+$' || true)
+          if [ -n "$UNSAFE" ]; then echo "::error::emails outside safe list:"; echo "$UNSAFE"; exit 1; fi
+          echo "scan OK: no personal-info patterns, emails safe"
