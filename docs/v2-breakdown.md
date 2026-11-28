@@ -177,7 +177,7 @@ walk change is then wrong and is reverted.
 
 **Mechanism.** `final = relevance × authority × decay`, and `authority = type_authority ×
 status_factor` (`src/score.rs:614`). The type table runs 0.85 to 1.50 (`SPEC.md` §6.6). On `L12`,
-`spec` at 1.35 against `journal` at 1.00 is a 35% multiplier, while the answering journal entry has
+`spec` at 1.35 against `journal` at 1.00 is a 35% multiplier, while the answering note has
 the **highest raw lexical score of every candidate**: 0.5601 against 0.4870 for the digest that
 restates the rule.
 
@@ -185,7 +185,7 @@ restates the rule.
 
 | document | type (authority) | lexical | final | rank |
 |---|---|---|---|---|
-| the answering journal entry | journal (1.00) | **0.5601** | 0.5601 | 1 after the change |
+| the answering note | journal (1.00) | **0.5601** | 0.5601 | 1 after the change |
 | the digest that restates the rule | spec (1.35) | 0.4870 | 0.6574 | 1 today |
 | the project plan draft | journal (1.00) | 0.4738 | 0.4738 | 3 |
 
