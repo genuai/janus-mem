@@ -35,7 +35,7 @@ use crate::index::embed::Embedder;
 use crate::index::refresh;
 use crate::index::store::{self, LoadOptions, Manifest, Policy};
 use crate::index::vectors::{Vectors, dot};
-use crate::index::{ChunkMeta, LexicalIndex, MatchedTerms, Snapshot, StringId, StringPool};
+use crate::index::{Bm25, ChunkMeta, LexicalIndex, MatchedTerms, Snapshot, StringId, StringPool};
 use crate::progress::Printer;
 use crate::score::{
     self, Aggregate, Breakdown, DecayBasis, DocEvidence, Intent, IntentPolicy, ScopeFilter,
@@ -365,7 +365,14 @@ pub(crate) fn rank(
     let aggregate = config.scoring.aggregate;
     let strict = config.search.require_terms == RequireTerms::Document;
     let collect = options.explain || aggregate != Aggregate::Max || strict;
-    let (scores, reference, matched) = prepared.index.score_query_matched(&scoring, collect);
+    let (scores, reference, matched) = prepared.index.score_query_matched_with(
+        &scoring,
+        collect,
+        Bm25 {
+            k1: config.scoring.bm25_k1,
+            b: config.scoring.bm25_b,
+        },
+    );
     let mut evidence: Option<Vec<DocEvidence>> = collect.then(|| {
         (0..docs.len())
             .map(|_| DocEvidence::new(indexed.len(), matched.words))

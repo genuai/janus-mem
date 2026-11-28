@@ -171,6 +171,20 @@ overlap = 0.15
 # titled notes may still want 1.0; keep the knob and measure your own corpus.
 title_boost = 0.0
 
+# BM25 constants. Query-time only: the index stores term frequencies and chunk
+# lengths, never a score, so changing either needs no rebuild.
+#
+# `bm25_b` is length normalization in [0, 1]. `1.0` is full normalization, so a
+# short chunk is rewarded; `0.0` removes the length term. `bm25_k1` is
+# term-frequency saturation in (0, 3]: a larger value lets repetition keep adding
+# to a score. Both shipped values are unchanged from the constants they replaced.
+#
+# Measured 2026-11-28 (v2 §4): a nine-cell sweep over b and the aggregate mode put
+# the L9 primary target in the top 3 in no cell without moving another row, so
+# nothing shipped. The knobs exist so a corpus can run its own sweep.
+bm25_b = 0.75
+bm25_k1 = 1.2
+
 # How a document's chunks combine: `max` (the argmax chunk alone),
 # `max_plus_top`, or `coverage`. The calibration measured `max` best on nine
 # settings. The other two modes lift a score by at most 25%, and that could not

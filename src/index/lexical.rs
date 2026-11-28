@@ -26,11 +26,37 @@ use crate::tokenize::{Tokenizer, Tokens};
 
 use super::{Posting, StringId, StringPool, TermMeta};
 
-/// BM25 term-frequency saturation. §3.3 fixes this at 1.2.
+/// BM25 term-frequency saturation. §3.3 fixes the shipped value at 1.2.
 const K1: f64 = 1.2;
 
-/// BM25 length normalization. §3.3 fixes this at 0.75.
+/// BM25 length normalization. §3.3 fixes the shipped value at 0.75.
 const B: f64 = 0.75;
+
+/// The two BM25 constants, as one value a query can carry (v2 §4).
+///
+/// Both are query-time only: the index stores term frequencies and chunk
+/// lengths, never a score, so changing either needs no rebuild. [`Bm25::SHIPPED`]
+/// is what every caller uses unless a config says otherwise.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bm25 {
+    /// Term-frequency saturation, `(0, 3]`. A larger value lets repetition keep
+    /// adding to a score.
+    pub k1: f64,
+    /// Length normalization in `[0, 1]`. `1.0` is full normalization, so a short
+    /// chunk is rewarded; `0.0` disables the length term entirely.
+    pub b: f64,
+}
+
+impl Bm25 {
+    /// The values §3.3 ships: `k1 = 1.2`, `b = 0.75`.
+    pub const SHIPPED: Self = Self { k1: K1, b: B };
+}
+
+impl Default for Bm25 {
+    fn default() -> Self {
+        Self::SHIPPED
+    }
+}
 
 /// The bits one term-mask word holds.
 const BITS_PER_WORD: usize = 64;
@@ -242,7 +268,14 @@ impl LexicalIndex {
     /// linear; document `tf` is not, because of the saturation denominator.
     #[must_use]
     pub fn score_query(&self, terms: &[&str]) -> (Vec<f64>, f64) {
-        let (scores, reference, _) = self.score_query_matched(terms, false);
+        self.score_query_with(terms, Bm25::SHIPPED)
+    }
+
+    /// [`score_query`](Self::score_query) with the BM25 constants chosen by the
+    /// caller (v2 §4).
+    #[must_use]
+    pub fn score_query_with(&self, terms: &[&str], bm25: Bm25) -> (Vec<f64>, f64) {
+        let (scores, reference, _) = self.score_query_matched_with(terms, false, bm25);
         (scores, reference)
     }
 
@@ -263,6 +296,19 @@ impl LexicalIndex {
         terms: &[&str],
         collect: bool,
     ) -> (Vec<f64>, f64, MatchedTerms) {
+        self.score_query_matched_with(terms, collect, Bm25::SHIPPED)
+    }
+
+    /// [`score_query_matched`](Self::score_query_matched) with the BM25
+    /// constants chosen by the caller (v2 §4).
+    #[must_use]
+    pub fn score_query_matched_with(
+        &self,
+        terms: &[&str],
+        collect: bool,
+        bm25: Bm25,
+    ) -> (Vec<f64>, f64, MatchedTerms) {
+        let (k1, b) = (bm25.k1, bm25.b);
         let mut scores = vec![0.0; self.lengths.len()];
         let mut s_ref = 0.0;
         // One bit per distinct indexed term, so a mask is a fixed-width value
@@ -304,11 +350,11 @@ impl LexicalIndex {
                     continue;
                 };
                 let tf = f64::from(posting.tf);
-                let denominator = tf + K1 * (1.0 - B + B * f64::from(dl) / self.avgdl);
+                let denominator = tf + k1 * (1.0 - b + b * f64::from(dl) / self.avgdl);
                 let Some(score) = scores.get_mut(posting.chunk as usize) else {
                     continue;
                 };
-                *score += idf * tf * (K1 + 1.0) / denominator;
+                *score += idf * tf * (k1 + 1.0) / denominator;
                 if let Some(bit) = bit {
                     matched.set(posting.chunk as usize, bit);
                 }
@@ -463,6 +509,44 @@ mod tests {
             assert!(ratio < K1 + 1.0, "tf={tf}: must stay below k1 + 1");
             previous = ratio;
         }
+    }
+
+    #[test]
+    fn the_bm25_constants_change_the_score_they_name() {
+        // `b = 0` removes the length term, so two chunks holding the same term
+        // once score by idf alone, however long they are. At the shipped
+        // `b = 0.75` the shorter chunk of the two ranks higher (v2 §4).
+        let short = "cache";
+        let long = "cache f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19";
+        let filler = "g0 g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 g17 g18 g19";
+        let index = LexicalIndex::build(&[short, long, filler]);
+
+        let (shipped, _) = index.score_query_with(&[CACHE], Bm25::SHIPPED);
+        assert!(
+            shipped[0] > shipped[1],
+            "full length normalization rewards the short chunk: {shipped:?}"
+        );
+
+        let flat = Bm25 { k1: 1.2, b: 0.0 };
+        let (unnormalised, _) = index.score_query_with(&[CACHE], flat);
+        assert!(
+            (unnormalised[0] - unnormalised[1]).abs() < 1e-12,
+            "b = 0 makes length irrelevant: {unnormalised:?}"
+        );
+
+        // `k1` sets where tf saturates: a larger `k1` lets the same repetition
+        // add more, so one term in one chunk scores higher.
+        let mut chunks = vec![filler; 4];
+        chunks.push("cache cache cache");
+        let index = LexicalIndex::build(&chunks);
+        let low = index.score_query_with(&[CACHE], Bm25 { k1: 0.2, b: 0.75 });
+        let high = index.score_query_with(&[CACHE], Bm25 { k1: 2.5, b: 0.75 });
+        assert!(
+            high.0[4] > low.0[4],
+            "a larger k1 must let repetition add more: {} vs {}",
+            high.0[4],
+            low.0[4]
+        );
     }
 
     #[test]
