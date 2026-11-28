@@ -266,7 +266,11 @@ pub struct Breakdown {
     /// when it is `1.0`, so the default mode reports what it always did.
     #[serde(rename = "aggregate", skip_serializing_if = "is_neutral")]
     pub aggregate: f64,
-    /// `relevance * authority * decay * corpus * aggregate`.
+    /// The declared-edge factor (trial only, `graph-trial` feature). `1.0` is
+    /// the plain path and is omitted from JSON.
+    #[serde(rename = "edge", skip_serializing_if = "is_neutral")]
+    pub edge: f64,
+    /// `relevance * authority * decay * corpus * aggregate * edge`.
     #[serde(rename = "final")]
     pub final_score: f64,
 }
@@ -291,6 +295,17 @@ impl Breakdown {
     #[must_use]
     pub fn with_aggregate(mut self, factor: f64) -> Self {
         self.aggregate = factor;
+        self.final_score *= factor;
+        self
+    }
+
+    /// Multiplies `final` by a declared-edge factor and reports it (trial only).
+    ///
+    /// Applied after every other factor, so the graph lever cannot change what
+    /// authority, decay, status or aggregation decided.
+    #[must_use]
+    pub fn with_edge(mut self, factor: f64) -> Self {
+        self.edge = factor;
         self.final_score *= factor;
         self
     }
@@ -625,6 +640,7 @@ pub fn score(input: &ScoreInput<'_>) -> Breakdown {
         decay,
         corpus: 1.0,
         aggregate: 1.0,
+        edge: 1.0,
         final_score: relevance * authority * decay,
     }
 }
@@ -1095,6 +1111,7 @@ mod tests {
             decay: 1.0,
             corpus: 1.0,
             aggregate: 1.0,
+            edge: 1.0,
             final_score,
         }
     }
@@ -1346,6 +1363,7 @@ mod tests {
             decay: 1.0,
             corpus: 1.0,
             aggregate: 1.0,
+            edge: 1.0,
             final_score: 0.75,
         };
         assert_eq!(scored, expected);
@@ -1955,6 +1973,7 @@ mod tests {
                 decay: 1.0,
                 corpus: 1.0,
                 aggregate: 1.0,
+                edge: 1.0,
                 final_score,
             },
             chunk_id: chunk_id(chunk),
