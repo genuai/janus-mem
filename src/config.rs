@@ -136,9 +136,33 @@ const MAX_FRESHNESS_INTERVAL_SECS: f64 = 86_400.0;
 
 /// Default weight of the title boost in `relevance` (§7.2, M4C §3.1).
 ///
-/// `1.0` is the full formula, so the largest boost is `2.0` on a title that
-/// carries every rare query term. `0.0` reproduces the pre-boost ranking.
-const DEFAULT_TITLE_BOOST: f64 = 1.0;
+/// `0.0` disables the boost and reproduces the pre-boost ranking. It is the
+/// shipped default because the 2026-11-28 reach run on a real vault measured the
+/// boost as a net loss: at `1.0` the 18-row bank read 17 of 18 in
+/// corpus-vocabulary phrasing, at `0.0` 18 of 18, with no row worse and three
+/// rows better (L5, L9, L12). The boost reads the title string, so a document
+/// titled with a date can earn nothing while a digest whose title restates the
+/// query earns up to 2.0.
+///
+/// A corpus of descriptively titled documents may still want `1.0`: the title
+/// then carries vocabulary the body may not repeat. That is a per-corpus
+/// decision, not a default (`docs/corpus-config.md` §3).
+const DEFAULT_TITLE_BOOST: f64 = 0.0;
+
+/// Default BM25 length normalization (v2 §4, §3.3).
+///
+/// Exposed as `[scoring] bm25_b` because the length wall (a 20-word rule inside a
+/// 6,000-word journal) cannot be measured without it. The shipped value is
+/// unchanged: the nine-cell sweep on the reference vault picked nothing (v2 §4).
+const DEFAULT_BM25_B: f64 = 0.75;
+
+/// Default BM25 term-frequency saturation (v2 §4, §3.3). The shipped value is
+/// unchanged for the same reason as [`DEFAULT_BM25_B`].
+const DEFAULT_BM25_K1: f64 = 1.2;
+
+/// Upper bound on `[scoring] bm25_k1`. Past 3 a single repeated term dominates
+/// every other signal, which is not a ranking a corpus can want.
+const MAX_BM25_K1: f64 = 3.0;
 
 /// Default number of documents the strict query must return (§7.2, R3-2).
 const DEFAULT_MIN_RESULTS: usize = 3;
@@ -655,6 +679,10 @@ impl Config {
             });
         }
 
+        // The BM25 constants follow the same rule: warn on the configured value,
+        // then use a value that cannot make the arithmetic meaningless.
+        let (bm25_b, bm25_k1) = resolve_bm25(&raw.scoring, &mut warnings);
+
         // `[mcp] allow_write` is read so an existing config still parses, and it
         // decides nothing (M7-36). One warning says so.
         if raw.mcp.allow_write == Some(true) {
@@ -682,6 +710,8 @@ impl Config {
             },
             scoring: ScoringConfig {
                 title_boost,
+                bm25_b,
+                bm25_k1,
                 aggregate: resolve_aggregate(raw.scoring.aggregate.as_deref(), &mut warnings),
                 top_weight: raw.scoring.top_weight.unwrap_or(DEFAULT_TOP_WEIGHT),
                 coverage_weight: raw
@@ -931,6 +961,13 @@ pub struct ScoringConfig {
     /// Weight of the title boost in `relevance` (M4C §3.1). `0.0` disables it
     /// and reproduces the pre-boost ranking. Clamped to `[0, 1]` with a warning.
     pub title_boost: f64,
+    /// BM25 length normalization, `[0, 1]` (v2 §4). A value outside the range,
+    /// or one that is not a number, warns and falls back to the shipped value.
+    /// Query-time only: an index stores term frequencies, never a score.
+    pub bm25_b: f64,
+    /// BM25 term-frequency saturation, `(0, 3]` (v2 §4). Same rule and same
+    /// fallback as [`ScoringConfig::bm25_b`].
+    pub bm25_k1: f64,
     /// How a document's chunks combine into its one row (R2 plan §2.2).
     pub aggregate: Aggregate,
     /// Weight of the other two chunk scores in `aggregate = max_plus_top`.
@@ -1233,6 +1270,14 @@ pub enum ConfigWarning {
         /// The configured value.
         value: f64,
     },
+    /// `[scoring] bm25_b` or `bm25_k1` was outside its range or not a number;
+    /// the resolved config uses the shipped value (v2 §4).
+    Bm25OutOfRange {
+        /// The key, without the table prefix: `bm25_b` or `bm25_k1`.
+        field: String,
+        /// The configured value.
+        value: f64,
+    },
     /// `[index] refresh` was neither `auto` nor `manual`; the resolved config
     /// uses `auto`.
     UnknownRefresh {
@@ -1324,6 +1369,14 @@ impl fmt::Display for ConfigWarning {
                 f,
                 "`scoring.title_boost` is {value}; expected a number in [0, 1]"
             ),
+            Self::Bm25OutOfRange { field, value } => {
+                let expected = if field == "bm25_b" {
+                    "a number in [0, 1]"
+                } else {
+                    "a number in (0, 3]"
+                };
+                write!(f, "`scoring.{field}` is {value}; expected {expected}")
+            }
             Self::UnknownRefresh { value } => write!(
                 f,
                 "`index.refresh` is `{value}`; expected `auto` or `manual`, so `auto` is used"
@@ -1479,6 +1532,8 @@ struct RawChunking {
 #[serde(default)]
 struct RawScoring {
     title_boost: Option<f64>,
+    bm25_b: Option<f64>,
+    bm25_k1: Option<f64>,
     aggregate: Option<String>,
     top_weight: Option<f64>,
     coverage_weight: Option<f64>,
@@ -1577,16 +1632,57 @@ fn default_type_aliases() -> BTreeMap<String, String> {
         .collect()
 }
 
+/// Resolves the two BM25 constants, warning on the value a corpus typed.
+///
+/// A constant is a tuning knob, not a boundary: a bad value is one warning and
+/// the shipped default, never a refusal to start. `b` outside `[0, 1]` and `k1`
+/// outside `(0, 3]` are both values no ranking can want — `b > 1` rewards length,
+/// and `k1 <= 0` divides by a chunk length that can be zero.
+fn resolve_bm25(raw: &RawScoring, warnings: &mut Vec<ConfigWarning>) -> (f64, f64) {
+    let mut resolve =
+        |field: &str, configured: Option<f64>, default: f64, usable: fn(f64) -> bool| {
+            let Some(value) = configured else {
+                return default;
+            };
+            if value.is_nan() || !usable(value) {
+                warnings.push(ConfigWarning::Bm25OutOfRange {
+                    field: field.to_owned(),
+                    value,
+                });
+                return default;
+            }
+            value
+        };
+    let b = resolve("bm25_b", raw.bm25_b, DEFAULT_BM25_B, |value| {
+        (0.0..=1.0).contains(&value)
+    });
+    let k1 = resolve("bm25_k1", raw.bm25_k1, DEFAULT_BM25_K1, |value| {
+        value > 0.0 && value <= MAX_BM25_K1
+    });
+    (b, k1)
+}
+
 /// Default canonical type → authority weight (§6.6).
+///
+/// A narrow, monotone table. `authority` multiplies relevance, so a wide spread
+/// lets a type out-vote a large content win: on the 2026-11-28 run a `journal`
+/// entry with the highest raw lexical score of every candidate (0.5601) lost to a
+/// `spec` digest that restated its rule (0.4870), because 1.35 beat 1.00 by more
+/// than 15.01%. At 1.12 the entry wins by 2.6% (v2 §3).
+///
+/// The order is unchanged and monotone, so every ordering that reads the weight
+/// directly — `facts` does — is preserved. Status is a separate factor, so the
+/// R4 B layer cannot move by construction, and decay follows the type name, not
+/// the weight.
 fn default_authority() -> BTreeMap<String, f64> {
     let pairs = [
-        ("decision", 1.50),
-        ("spec", 1.35),
-        ("principle", 1.20),
-        ("finding", 1.10),
+        ("decision", 1.30),
+        ("spec", 1.12),
+        ("principle", 1.10),
+        ("finding", 1.05),
         ("journal", 1.00),
-        ("note", 0.90),
-        ("idea", 0.85),
+        ("note", 0.95),
+        ("idea", 0.90),
     ];
     pairs
         .iter()
@@ -2565,7 +2661,7 @@ mod tests {
         let resolved = config.resolve_type("adr");
         assert_eq!(resolved.name, "decision");
         assert!(resolved.known);
-        assert!((resolved.spec.authority - 1.50).abs() < f64::EPSILON);
+        assert!((resolved.spec.authority - 1.30).abs() < f64::EPSILON);
         assert!(resolved.spec.timeless, "decisions are timeless by default");
 
         assert_eq!(config.resolve_type("rfc").name, "spec");
@@ -2644,7 +2740,7 @@ mod tests {
 
         assert_eq!(config.resolve_type("report").spec.authority, 1.05);
         // The other defaults survive the merge.
-        assert_eq!(config.resolve_type("decision").spec.authority, 1.50);
+        assert_eq!(config.resolve_type("decision").spec.authority, 1.30);
         assert_eq!(
             config.type_aliases().get("adr").map(String::as_str),
             Some("decision")
@@ -3000,16 +3096,16 @@ mod tests {
     // ────────────────────────────── title boost ──────────────────────────
 
     #[test]
-    fn the_title_boost_defaults_to_the_full_formula() {
+    fn the_title_boost_defaults_to_zero() {
         let config = parse("");
-        assert_eq!(config.scoring.title_boost, 1.0);
+        assert_eq!(config.scoring.title_boost, 0.0);
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
 
     #[test]
     fn the_title_boost_is_read_from_the_scoring_table() {
-        let config = parse("[scoring]\ntitle_boost = 0.0\n");
-        assert_eq!(config.scoring.title_boost, 0.0);
+        let config = parse("[scoring]\ntitle_boost = 1.0\n");
+        assert_eq!(config.scoring.title_boost, 1.0);
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
 
@@ -3030,7 +3126,7 @@ mod tests {
     #[test]
     fn a_nan_title_boost_warns_and_uses_the_default() {
         let config = parse("[scoring]\ntitle_boost = nan\n");
-        assert_eq!(config.scoring.title_boost, 1.0);
+        assert_eq!(config.scoring.title_boost, 0.0);
         assert!(
             config
                 .warnings
@@ -3039,6 +3135,63 @@ mod tests {
             "{:?}",
             config.warnings
         );
+    }
+
+    #[test]
+    fn an_empty_scoring_table_keeps_the_zero_default() {
+        let config = parse("[scoring]\nmin_results = 3\n");
+        assert_eq!(config.scoring.title_boost, 0.0);
+    }
+
+    // ───────────────────────────── BM25 constants ────────────────────────
+
+    #[test]
+    fn the_bm25_constants_default_to_the_shipped_values() {
+        let config = parse("");
+        assert_eq!(config.scoring.bm25_b, 0.75);
+        assert_eq!(config.scoring.bm25_k1, 1.2);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+
+    #[test]
+    fn the_bm25_constants_are_read_from_the_scoring_table() {
+        let config = parse("[scoring]\nbm25_b = 0.25\nbm25_k1 = 0.9\n");
+        assert_eq!(config.scoring.bm25_b, 0.25);
+        assert_eq!(config.scoring.bm25_k1, 0.9);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+
+    #[test]
+    fn a_bm25_constant_outside_its_range_warns_and_falls_back() {
+        // `b > 1` rewards length and `k1 <= 0` divides by a chunk length that
+        // can be zero, so neither is a ranking any corpus can want.
+        for (table, b, k1) in [
+            ("bm25_b = 1.5", 0.75, 1.2),
+            ("bm25_b = -0.1", 0.75, 1.2),
+            ("bm25_k1 = 0.0", 0.75, 1.2),
+            ("bm25_k1 = 9", 0.75, 1.2),
+        ] {
+            let config = parse(&format!("[scoring]\n{table}\n"));
+            assert_eq!(config.scoring.bm25_b, b, "{table}");
+            assert_eq!(config.scoring.bm25_k1, k1, "{table}");
+            assert!(
+                config
+                    .warnings
+                    .iter()
+                    .any(|w| matches!(w, ConfigWarning::Bm25OutOfRange { .. })),
+                "{table} should warn: {:?}",
+                config.warnings
+            );
+        }
+    }
+
+    #[test]
+    fn the_bm25_boundaries_are_usable() {
+        // The ends of each documented range are values, not typos.
+        let config = parse("[scoring]\nbm25_b = 0.0\nbm25_k1 = 3.0\n");
+        assert_eq!(config.scoring.bm25_b, 0.0);
+        assert_eq!(config.scoring.bm25_k1, 3.0);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
 
     // ───────────────────────────── corpus id ─────────────────────────────

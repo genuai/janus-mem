@@ -42,6 +42,7 @@ use crate::index::{DanglingReason, Snapshot};
 use crate::link::{Corpora, Corpus};
 use crate::scan::API_VERSION;
 use crate::score::ScopeFilter;
+use crate::tokenize::Tokenizer;
 use crate::vault::{self, WalkOptions, identity, resolve};
 use crate::workspace::Workspace;
 
@@ -257,7 +258,94 @@ fn scan_checks(documents: &[Document], config: &Config) -> Vec<Check> {
     checks.extend(duplicate_checks(documents));
     checks.extend(one_sided_checks(documents, config));
     checks.extend(successor_checks(documents, config));
+    checks.extend(title_boost_check(documents, config));
+    checks.extend(untyped_convention_checks(documents, config));
     checks
+}
+
+/// The filenames every agent vault needs typed by name (v2 §2).
+///
+/// Each is a convention file that usually carries no frontmatter, and each reads
+/// as a `note` at the fallback weight when nothing types it. A `[paths]` line is
+/// the fix, so the check names the line instead of the symptom.
+const UNTYPED_CONVENTION_NAMES: [&str; 4] = ["AGENTS.md", "CLAUDE.md", "SPEC.md", "README.md"];
+
+/// One warning per convention file that no `[paths]` hint types.
+///
+/// The check is deliberately narrow: a frontmatter-less file whose name is one of
+/// the four, whose path no hint matches. A document that declares a type is not
+/// this case, and neither is one whose folder already implies a type.
+fn untyped_convention_checks(documents: &[Document], config: &Config) -> Vec<Check> {
+    let mut checks = Vec::new();
+    for document in documents {
+        if document.raw_frontmatter.is_some() {
+            continue;
+        }
+        let name = document.rel_path.rsplit('/').next().unwrap_or_default();
+        if !UNTYPED_CONVENTION_NAMES.contains(&name) {
+            continue;
+        }
+        if config.path_type_hint(&document.rel_path).is_some() {
+            continue;
+        }
+        checks.push(Check::new(
+            "untyped_doc_convention",
+            WARNING,
+            document.rel_path.clone(),
+            name,
+            format!(
+                "`{name}` carries no frontmatter and no `[paths]` hint types it, so it resolves to `{}` at authority {:.2}; add `\"{name}\" = \"spec\"` to `[paths]`",
+                document.type_name, document.type_spec.authority,
+            ),
+        ));
+    }
+    checks
+}
+
+/// The share of a corpus above which a switched-on title boost is worth a note.
+const TITLE_BOOST_PENALTY_SHARE: f64 = 0.20;
+
+/// One warning when the title boost cannot reach a fifth of the corpus (v2 §1).
+///
+/// The boost multiplies `relevance` by `1 + w · coverage`, and coverage counts
+/// query terms in the title *after* a leading date is stripped. A document whose
+/// title is a bare date therefore earns nothing, and on a vault of date-titled
+/// journals the boost rewards packaging on the documents that are not the
+/// primary record.
+///
+/// This is a corpus-level signal and it is the only kind this check can be: a
+/// doctor run reads the corpus, not a result set, so it cannot see which document
+/// a particular question demoted. The per-result evidence stays in the
+/// `title_boost` field of every `--json` row. Nothing is emitted at weight 0.0,
+/// because a boost that is off cannot penalise anything.
+fn title_boost_check(documents: &[Document], config: &Config) -> Option<Check> {
+    let weight = config.scoring.title_boost;
+    if weight <= 0.0 || documents.is_empty() {
+        return None;
+    }
+    let tokenizer = Tokenizer::new();
+    let unreachable = documents
+        .iter()
+        .filter(|document| {
+            tokenizer
+                .tokenize(resolve::strip_leading_date(&document.title))
+                .is_empty()
+        })
+        .count();
+    let total = documents.len();
+    let share = unreachable as f64 / total as f64;
+    if share <= TITLE_BOOST_PENALTY_SHARE {
+        return None;
+    }
+    Some(Check::new(
+        "title_boost_penalty",
+        WARNING,
+        config::CONFIG_FILE,
+        "",
+        format!(
+            "`scoring.title_boost` is {weight} and {unreachable} of {total} documents carry no title token after the leading date is stripped, so they cannot earn the boost; keep title_boost = 0.0 or title those documents",
+        ),
+    ))
 }
 
 /// The document notes that §3.10 promotes, and the severity each carries.

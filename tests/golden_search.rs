@@ -29,6 +29,22 @@ mod common;
 use common::{fixture_vault, index, result_paths, run_ok};
 use serde_json::{Value, json};
 
+/// Appends an explicit title-boost weight to the copied fixture config.
+///
+/// The two boosted goldens record the M4C formula at a non-zero weight. The
+/// shipped default is 0.0 (v2 §1), so the weight is written here instead of
+/// inherited: a golden that silently followed the default would stop proving
+/// that the boost changes a score.
+fn pin_title_boost(vault: &std::path::Path) {
+    let config_path = vault.join("janus.toml");
+    let base = std::fs::read_to_string(&config_path).expect("read the fixture config");
+    std::fs::write(
+        &config_path,
+        format!("{base}\n[scoring]\ntitle_boost = 1.0\n"),
+    )
+    .expect("write the fixture config");
+}
+
 /// Redacts only the corpus root and the wall-clock measurement, then serializes.
 fn snapshot_json(text: &str) -> String {
     let mut report: Value = serde_json::from_str(text).expect("stdout is JSON");
@@ -57,6 +73,7 @@ fn strip_title_boost(text: String) -> String {
 #[test]
 fn search_without_embeddings_matches_the_m3_golden() {
     let vault = fixture_vault();
+    pin_title_boost(vault.path());
     index(vault.path());
 
     let text = run_ok(
@@ -96,6 +113,7 @@ fn search_without_embeddings_matches_the_m3_golden() {
 #[test]
 fn search_hybrid_matches_the_golden_and_the_blend_identity() {
     let vault = fixture_vault();
+    pin_title_boost(vault.path());
     index(vault.path());
 
     let text = run_ok(

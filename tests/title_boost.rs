@@ -3,8 +3,9 @@
 //! The reproduction corpus is the query shape that failed on a real corpus: ten
 //! short notes that mention `mint` and `ledger` once, one long document titled
 //! `Mint plan draft` with eight sections, and twenty filler notes that carry the
-//! common words but never `mint`. Without the boost the long document ranks 11.
-//! With the default weight it ranks 1.
+//! common words but never `mint`. At weight 0.0 the query scores its two content
+//! terms only, so the plan leads; at weight 1.0 the plan's title earns a boost
+//! of 1.43 and it leads by more.
 //!
 //! The filler notes are not decoration. A term the index never saw leaves the
 //! denominator, and a corpus where `mint` is the common word gives the boost a
@@ -188,7 +189,9 @@ fn term_idf(index: &LexicalIndex, term: &str) -> f64 {
 
 #[test]
 fn the_document_about_mint_outranks_the_documents_that_mention_it() {
-    let vault = reproduction_vault("");
+    // The subject is the boost, so the weight is stated: the shipped default is
+    // 0.0 (v2 §1) and this test is about the mechanism at a non-zero weight.
+    let vault = reproduction_vault("[scoring]\ntitle_boost = 1.0\n");
     let ranked = ranked(vault.path(), QUERY);
 
     let first = ranked.first().map(String::as_str);
@@ -201,7 +204,7 @@ fn the_document_about_mint_outranks_the_documents_that_mention_it() {
 
 #[test]
 fn the_boost_is_the_documented_literal() {
-    let vault = reproduction_vault("");
+    let vault = reproduction_vault("[scoring]\ntitle_boost = 1.0\n");
     let index = built_index(vault.path());
     let tokenizer = Tokenizer::new();
     let tokens = tokenizer.tokenize(QUERY);

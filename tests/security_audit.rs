@@ -61,7 +61,9 @@ fn a_symlink_whose_target_is_excluded_returns_nothing() {
 #[test]
 fn a_symlink_inside_the_corpus_still_indexes_its_target() {
     // The rule above must not break the documented case: a link to a file the
-    // corpus admits is one document, under the link's name.
+    // corpus admits keeps that file searchable. One file, one identity (v2 §2):
+    // the real name holds the slot and the link is a counted duplicate, so the
+    // content is still reachable and only once.
     let dir = vault_with_excluded_target();
     symlink(
         dir.path().join("notes/open.md"),
@@ -77,8 +79,12 @@ fn a_symlink_inside_the_corpus_still_indexes_its_target() {
         .filter_map(|hit| hit["rel_path"].as_str())
         .collect();
     assert!(
-        paths.contains(&"alias.md"),
-        "the admitted link is missing: {paths:?}"
+        paths.contains(&"notes/open.md"),
+        "the admitted target is missing: {paths:?}"
+    );
+    assert!(
+        !paths.contains(&"alias.md"),
+        "the link must not hold a second slot: {paths:?}"
     );
 }
 

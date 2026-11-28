@@ -1832,3 +1832,101 @@ fn case_8_10_an_as_of_report_names_the_parameter_and_not_an_intent() {
         "{report}"
     );
 }
+
+#[test]
+fn a_narrower_authority_table_keeps_the_fact_order() {
+    // `facts` orders by `type_authority`, so the claim that matters is that a
+    // monotone remap preserves every order it produces (v2 §3). The old table
+    // was 1.50/1.35/1.20; the shipped one is 1.30/1.12/1.10. Same documents,
+    // same generation: the sequence must be identical, and only the weights
+    // differ.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("janus.toml"), "corpus_id = \"monotone\"\n").unwrap();
+    for (rel_path, kind, body) in [
+        ("decisions/one.md", "decision", "planning cache"),
+        ("specs/two.md", "spec", "planning cache"),
+        ("principles/three.md", "principle", "planning cache"),
+    ] {
+        let path = root.join(rel_path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            path,
+            format!(
+                "---\ntitle: {kind} note\ntype: {kind}\nstatus: active\ndate: 2024-01-01\n---\n\n{body}\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    let narrow = result_paths(&common::facts_json(root, &[]));
+    fs::write(
+        root.join("janus.toml"),
+        "corpus_id = \"monotone\"\n\n[authority]\ndecision = 1.50\nspec = 1.35\nprinciple = 1.20\n",
+    )
+    .unwrap();
+    let wide = result_paths(&common::facts_json(root, &[]));
+
+    assert_eq!(narrow.len(), 3, "{narrow:?}");
+    assert_eq!(narrow, wide, "a monotone remap must not reorder facts");
+}
+
+#[test]
+fn the_bm25_knobs_reach_the_query() {
+    // A config key that stops at the config is a key that lies. Two documents
+    // hold the same term once: one in a short chunk, one after 200 filler words.
+    // With length normalization on (b = 0.75) the short chunk scores higher; with
+    // it off (b = 0.0) the two are equal, because both hold the term once.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(
+        root.join("notes/short.md"),
+        "---\ntype: note\nstatus: active\ndate: 2024-01-01\n---\n\n# Short\n\nquorum.\n",
+    )
+    .unwrap();
+    let padding = "filler ".repeat(200);
+    std::fs::write(
+        root.join("notes/long.md"),
+        format!(
+            "---\ntype: note\nstatus: active\ndate: 2024-01-01\n---\n\n# Long\n\n{padding}quorum.\n"
+        ),
+    )
+    .unwrap();
+
+    let lexical = |bm25_b: &str| {
+        std::fs::write(
+            root.join("janus.toml"),
+            format!(
+                "corpus_id = \"bm25\"\n\n[chunking]\nmax_chars = 4000\n\n[scoring]\nbm25_b = {bm25_b}\n"
+            ),
+        )
+        .unwrap();
+        let report = common::search_json(root, &["quorum"]);
+        let mut scores = std::collections::BTreeMap::new();
+        for hit in report["results"].as_array().expect("results") {
+            let path = hit["rel_path"].as_str().expect("rel_path").to_owned();
+            let value = hit["scores"]["lexical"].as_f64().expect("lexical");
+            scores.insert(path, value);
+        }
+        scores
+    };
+
+    let normalised = lexical("0.75");
+    let short = normalised["notes/short.md"];
+    let long = normalised["notes/long.md"];
+    assert!(
+        short > long,
+        "b = 0.75 must reward the short chunk: short {short} long {long}"
+    );
+
+    let flat = lexical("0.0");
+    assert!(
+        (flat["notes/short.md"] - flat["notes/long.md"]).abs() < 1e-12,
+        "b = 0 must make length irrelevant: {flat:?}"
+    );
+    assert!(
+        (flat["notes/short.md"] - short).abs() > 1e-6,
+        "the two settings must produce different scores: {flat:?} vs {normalised:?}"
+    );
+}

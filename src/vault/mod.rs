@@ -89,6 +89,14 @@ pub enum SkipReason {
     SymlinkedDirectory,
     /// A symlink whose target resolves outside the corpus (§8.5).
     SymlinkEscape,
+    /// A symlink to a file the walk already admitted under an earlier path.
+    ///
+    /// One file is one document (v2 §2). The link's own path would otherwise
+    /// derive a second identity for the same bytes, because neither file
+    /// declares an id and neither title matches the other. A content hash is
+    /// deliberately not the test: two independent copies with identical bytes
+    /// are two documents, and only a link is one file.
+    SymlinkDuplicate,
     /// The path is not valid UTF-8, so it cannot be a stable `rel_path`.
     NonUtf8Path,
 }
@@ -99,13 +107,14 @@ impl SkipReason {
     /// Fixed here rather than derived from the enum's declaration order, so
     /// adding a variant cannot silently reorder output that tests and scripts
     /// assert on.
-    pub const ORDER: [Self; 7] = [
+    pub const ORDER: [Self; 8] = [
         Self::AlwaysExcluded,
         Self::Hidden,
         Self::ConfigExclude,
         Self::NotMarkdown,
         Self::SymlinkedDirectory,
         Self::SymlinkEscape,
+        Self::SymlinkDuplicate,
         Self::NonUtf8Path,
     ];
 
@@ -119,6 +128,7 @@ impl SkipReason {
             Self::NotMarkdown => "not_markdown",
             Self::SymlinkedDirectory => "symlinked_directory",
             Self::SymlinkEscape => "symlink_escape",
+            Self::SymlinkDuplicate => "symlinked_duplicate",
             Self::NonUtf8Path => "non_utf8_path",
         }
     }
@@ -500,7 +510,14 @@ fn run_walk(
         });
     }
 
-    let mut files = Vec::new();
+    // `(identity key, is_link, file)`: the key is the vault-relative path of the
+    // file the entry actually reads. For a plain file that is the entry's own
+    // path; for a symlink it is the target's, which is how two paths to one file
+    // collapse to one document (v2 §2). The triple is collected first and
+    // deduplicated after a sort, so which path survives never depends on walk
+    // order: a plain file beats a link to it, and the lexicographically first
+    // path wins among equals.
+    let mut admitted: Vec<(String, bool, DiscoveredFile)> = Vec::new();
     let mut errors = Vec::new();
 
     for entry in builder.build() {
@@ -548,18 +565,44 @@ fn run_walk(
             }
         };
 
-        files.push(DiscoveredFile {
-            path,
-            rel_path,
-            size: metadata.len(),
-            mtime: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-        });
+        // The identity key. A link loses to the file it opens even when its own
+        // name sorts first: the recorded `rel_path` must name the file that is
+        // read, or a write would act on the link.
+        let key = rel_path_of(root, &path).unwrap_or_else(|| rel_path.clone());
+        admitted.push((
+            key,
+            entry.path_is_symlink(),
+            DiscoveredFile {
+                path,
+                rel_path,
+                size: metadata.len(),
+                mtime: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            },
+        ));
     }
 
-    let skipped = skipped
+    admitted.sort_by(|a, b| (a.1, a.2.rel_path.as_str()).cmp(&(b.1, b.2.rel_path.as_str())));
+    let mut files = Vec::with_capacity(admitted.len());
+    let mut seen = std::collections::BTreeSet::new();
+    let mut duplicates = Vec::new();
+    for (key, _, file) in admitted {
+        if seen.insert(key) {
+            files.push(file);
+        } else {
+            duplicates.push(SkippedEntry {
+                path: file.path,
+                rel_path: file.rel_path,
+                is_dir: false,
+                reason: SkipReason::SymlinkDuplicate,
+            });
+        }
+    }
+
+    let mut skipped = skipped
         .lock()
         .map(|guard| guard.clone())
         .unwrap_or_default();
+    skipped.append(&mut duplicates);
     (files, skipped, errors)
 }
 
@@ -1099,7 +1142,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn file_symlinks_inside_the_corpus_are_admitted() {
+    fn a_file_symlink_inside_the_corpus_does_not_grow_a_second_document() {
+        // One file, one identity (v2 §2). The link is admitted only when its
+        // target is outside the walk; here it is inside, so it is the duplicate.
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         fs::write(root.join("real.md"), "# real").unwrap();
@@ -1108,7 +1153,71 @@ mod tests {
         let config = config_with_excludes(&[]);
         let result = walk_hermetic(root, &config);
 
-        assert_eq!(rel_paths(&result), ["alias.md", "real.md"]);
+        assert_eq!(rel_paths(&result), ["real.md"]);
+        let duplicates: Vec<&str> = result
+            .skipped
+            .iter()
+            .filter(|skip| skip.reason == SkipReason::SymlinkDuplicate)
+            .map(|skip| skip.rel_path.as_str())
+            .collect();
+        assert_eq!(duplicates, ["alias.md"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_file_beats_a_link_whose_name_sorts_first() {
+        // `alias.md` sorts before `real.md`, so a lexicographic rule alone would
+        // record the link's name next to the target's path. The plain file wins:
+        // the recorded path must be the file, or a write would act on the link.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("zulu.md"), "# real").unwrap();
+        std::os::unix::fs::symlink(root.join("zulu.md"), root.join("alpha.md")).unwrap();
+
+        let config = config_with_excludes(&[]);
+        let result = walk_hermetic(root, &config);
+
+        assert_eq!(rel_paths(&result), ["zulu.md"]);
+        assert_eq!(result.count(SkipReason::SymlinkDuplicate), 1);
+        let kept = &result.files[0];
+        assert_eq!(
+            kept.path.file_name().and_then(|name| name.to_str()),
+            Some("zulu.md"),
+            "the recorded path must be the file that is read"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_convention_link_pair_keeps_the_real_name() {
+        // The measured case: `CLAUDE.md` is a symlink to `AGENTS.md`. One result
+        // slot, and the surviving name is the one the file actually has.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("AGENTS.md"), "# agents").unwrap();
+        std::os::unix::fs::symlink(root.join("AGENTS.md"), root.join("CLAUDE.md")).unwrap();
+
+        let config = config_with_excludes(&[]);
+        let result = walk_hermetic(root, &config);
+
+        assert_eq!(rel_paths(&result), ["AGENTS.md"]);
+        assert_eq!(result.count(SkipReason::SymlinkDuplicate), 1);
+    }
+
+    #[test]
+    fn two_copies_with_identical_bytes_are_two_documents() {
+        // A content hash is the move key of the identity ladder, never a dedupe
+        // key: two independent copies are two documents (v2 §2).
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("one.md"), "# same bytes").unwrap();
+        fs::write(root.join("two.md"), "# same bytes").unwrap();
+
+        let config = config_with_excludes(&[]);
+        let result = walk_hermetic(root, &config);
+
+        assert_eq!(rel_paths(&result), ["one.md", "two.md"]);
+        assert_eq!(result.count(SkipReason::SymlinkDuplicate), 0);
     }
 
     #[cfg(unix)]

@@ -508,3 +508,148 @@ fn a_pair_that_names_both_sides_is_silent() {
         "and neither is one-sided: {report}"
     );
 }
+
+// ──────────────────────────── title_boost_penalty ──────────────────────────
+
+/// A vault of date-titled journals, with the boost weight written by the test.
+fn dated_vault(title_boost: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("janus.toml"),
+        format!(
+            "index_dir = \".janus\"\ncorpus_id = \"dated\"\n\n[scoring]\ntitle_boost = {title_boost}\n"
+        ),
+    )
+    .expect("write config");
+    for day in ["2026-11-21", "2026-11-22", "2026-11-23"] {
+        write(
+            dir.path(),
+            &format!("journals/{day}.md"),
+            &format!("---\ndate: {day}\n---\n\na day.\n"),
+        );
+    }
+    write(
+        dir.path(),
+        "concepts/price-at-worth.md",
+        "---\ntitle: Price at worth\ntype: principle\n---\n\nprice at worth.\n",
+    );
+    dir
+}
+
+#[test]
+fn title_boost_penalty_names_the_count_on_a_date_titled_corpus() {
+    // Three of four documents carry a bare date as their title: after the date
+    // is stripped the title holds no token, so the boost cannot reach them.
+    let dir = dated_vault("1.0");
+    let (output, report) = doctor(dir.path());
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let check = find(&report, "title_boost_penalty", "janus.toml");
+    assert_eq!(check["severity"], "warning", "{report}");
+    let message = check["message"].as_str().expect("message");
+    assert!(
+        message.contains("3 of 4 documents"),
+        "the count is named: {message}"
+    );
+    assert!(
+        message.contains("title_boost"),
+        "the setting is named: {message}"
+    );
+}
+
+#[test]
+fn title_boost_penalty_is_silent_when_the_boost_is_off() {
+    let dir = dated_vault("0.0");
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"title_boost_penalty".to_owned()),
+        "a boost at 0.0 penalises nothing: {report}"
+    );
+}
+
+#[test]
+fn title_boost_penalty_is_silent_below_the_share() {
+    // One dated document in six: 17% cannot reach the boost, under the 20% that
+    // warrants a corpus-level note.
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("janus.toml"),
+        "index_dir = \".janus\"\ncorpus_id = \"mixed\"\n\n[scoring]\ntitle_boost = 1.0\n",
+    )
+    .expect("write config");
+    write(
+        dir.path(),
+        "journals/2026-11-21.md",
+        "---\ndate: 2026-11-21\n---\n\na day.\n",
+    );
+    for (name, title) in [
+        ("a.md", "Alpha note"),
+        ("b.md", "Beta note"),
+        ("c.md", "Gamma note"),
+        ("d.md", "Delta note"),
+        ("e.md", "Epsilon note"),
+    ] {
+        write(
+            dir.path(),
+            &format!("concepts/{name}"),
+            &format!("---\ntitle: {title}\ntype: principle\n---\n\ntext.\n"),
+        );
+    }
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"title_boost_penalty".to_owned()),
+        "six documents do not hold a 20% share: {report}"
+    );
+}
+
+// ─────────────────────────── untyped_doc_convention ────────────────────────
+
+#[test]
+fn untyped_doc_convention_names_the_paths_line() {
+    // `AGENTS.md` carries no frontmatter and no hint types it, so it resolves to
+    // the fallback `note` at 0.95. One warning, and the message carries the line
+    // to add (v2 §2).
+    let dir = vault(&[("AGENTS.md", "# Agents\n\nwrite plainly.\n")]);
+    let (output, report) = doctor(dir.path());
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let check = find(&report, "untyped_doc_convention", "AGENTS.md");
+    assert_eq!(check["severity"], "warning", "{report}");
+    let message = check["message"].as_str().expect("message");
+    assert!(
+        message.contains(r#""AGENTS.md" = "spec""#),
+        "the line to add is named: {message}"
+    );
+}
+
+#[test]
+fn untyped_doc_convention_is_silent_once_the_hint_is_written() {
+    let dir = vault(&[("AGENTS.md", "# Agents\n\nwrite plainly.\n")]);
+    fs::write(
+        dir.path().join("janus.toml"),
+        "index_dir = \".janus\"\ncorpus_id = \"doctor\"\n\n[paths]\n\"AGENTS.md\" = \"spec\"\n",
+    )
+    .expect("write config");
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"untyped_doc_convention".to_owned()),
+        "a hint types the file: {report}"
+    );
+}
+
+#[test]
+fn untyped_doc_convention_ignores_a_document_with_frontmatter() {
+    let dir = vault(&[(
+        "SPEC.md",
+        "---\ntype: spec\nstatus: active\n---\n\n# Spec\n",
+    )]);
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"untyped_doc_convention".to_owned()),
+        "a declared type is not this case: {report}"
+    );
+}
