@@ -365,14 +365,23 @@ Authority is a multiplier applied after relevance, derived from `type` and `stat
 
 | Type | Default weight | Rationale |
 |---|---|---|
-| `decision` | 1.50 | An explicit, committed choice |
-| `spec` | 1.35 | Committed intent |
-| `principle` | 1.20 | Durable, but general |
-| `finding` | 1.10 | Evidence from research, measurement, or observation. Trustworthy, but not binding |
+| `decision` | 1.30 | An explicit, committed choice |
+| `spec` | 1.12 | Committed intent |
+| `principle` | 1.10 | Durable, but general |
+| `finding` | 1.05 | Evidence from research, measurement, or observation. Trustworthy, but not binding |
 | `journal` | 1.00 | Baseline, personal, provisional |
-| `note` | 0.90 | Unclassified |
-| `idea` | 0.85 | A proposal or speculation. Lowest bindingness; often short-lived |
+| `note` | 0.95 | Unclassified |
+| `idea` | 0.90 | A proposal or speculation. Lowest bindingness; often short-lived |
 | unknown type | 1.00 | Neutral. A new vault is made of unlisted words, so an unlisted type is new vocabulary, not low authority |
+
+The spread is narrow on purpose. Authority is a multiplier on relevance, so a wide
+spread lets a type out-vote a large content win: at `spec = 1.35` a digest that
+restates a rule beat the journal entry that states it, which held the highest raw
+lexical score of every candidate (2026-11-28, v2 §3). At `spec = 1.12` the entry
+wins by 2.6%. The table stays monotone, so an ordering that reads the weight
+directly — `get_authoritative_facts` does — is unchanged. A vault that wants a
+wider spread sets its own `[authority]`; a weight is a claim about which document
+wins when two disagree, and the claim belongs to the corpus.
 
 Status gate (before scoring):
 
@@ -404,8 +413,8 @@ research = "finding"
 proposal = "idea"
 
 [authority]                 # canonical type → weight
-finding = 1.10
-idea = 0.85
+finding = 1.05
+idea = 0.90
 
 [decay.by_type]             # overrides the global half-life
 finding = 365
@@ -1299,7 +1308,7 @@ Every tool of §9.2 returns the same outer shape, so agents learn one contract:
                  "author": "claude-opus",
                  "date_source": "frontmatter", "doc_version": "2.0",
                  "scores": { "semantic": 0.81, "lexical": 0.72, "relevance": 1.10,
-                             "title_boost": 1.43, "authority": 1.5, "decay": 0.93,
+                             "title_boost": 1.43, "authority": 1.30, "decay": 0.93,
                              "corpus": 1.0, "final": 1.53 },
                  "content_hash": "…",
                  "chunk_id": "…", "heading": "## Decision", "text": "…",
@@ -1676,13 +1685,13 @@ research = "finding"
 proposal = "idea"
 
 [authority]
-decision = 1.50
-spec = 1.35
-principle = 1.20
-finding = 1.10
+decision = 1.30
+spec = 1.12
+principle = 1.10
+finding = 1.05
 journal = 1.00
-note = 0.90
-idea = 0.85
+note = 0.95
+idea = 0.90
 
 [decay]
 half_life_days = 180

@@ -850,7 +850,7 @@ mod tests {
         let document = doc("a.md", &frontmatter("type: adr\n"));
 
         assert_eq!(document.type_name, "decision");
-        assert_eq!(document.type_spec.authority, 1.5);
+        assert_eq!(document.type_spec.authority, 1.30);
         assert!(document.type_spec.timeless);
         assert!(document.notes.is_empty(), "{:?}", document.notes);
     }
@@ -861,7 +861,7 @@ mod tests {
         let document = resolved("decisions/one.md", &frontmatter("status: active\n"), toml);
 
         assert_eq!(document.type_name, "decision");
-        assert_eq!(document.type_spec.authority, 1.5);
+        assert_eq!(document.type_spec.authority, 1.30);
     }
 
     #[test]
@@ -885,7 +885,7 @@ mod tests {
         let document = doc("a.md", "x");
 
         assert_eq!(document.type_name, "note");
-        assert_eq!(document.type_spec.authority, 0.9);
+        assert_eq!(document.type_spec.authority, 0.95);
         assert!(!document.type_spec.timeless);
         assert_eq!(document.type_spec.half_life_days, 180.0);
     }

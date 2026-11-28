@@ -1587,15 +1587,26 @@ fn default_type_aliases() -> BTreeMap<String, String> {
 }
 
 /// Default canonical type → authority weight (§6.6).
+///
+/// A narrow, monotone table. `authority` multiplies relevance, so a wide spread
+/// lets a type out-vote a large content win: on the 2026-11-28 run a `journal`
+/// entry with the highest raw lexical score of every candidate (0.5601) lost to a
+/// `spec` digest that restated its rule (0.4870), because 1.35 beat 1.00 by more
+/// than 15.01%. At 1.12 the entry wins by 2.6% (v2 §3).
+///
+/// The order is unchanged and monotone, so every ordering that reads the weight
+/// directly — `facts` does — is preserved. Status is a separate factor, so the
+/// R4 B layer cannot move by construction, and decay follows the type name, not
+/// the weight.
 fn default_authority() -> BTreeMap<String, f64> {
     let pairs = [
-        ("decision", 1.50),
-        ("spec", 1.35),
-        ("principle", 1.20),
-        ("finding", 1.10),
+        ("decision", 1.30),
+        ("spec", 1.12),
+        ("principle", 1.10),
+        ("finding", 1.05),
         ("journal", 1.00),
-        ("note", 0.90),
-        ("idea", 0.85),
+        ("note", 0.95),
+        ("idea", 0.90),
     ];
     pairs
         .iter()
@@ -2574,7 +2585,7 @@ mod tests {
         let resolved = config.resolve_type("adr");
         assert_eq!(resolved.name, "decision");
         assert!(resolved.known);
-        assert!((resolved.spec.authority - 1.50).abs() < f64::EPSILON);
+        assert!((resolved.spec.authority - 1.30).abs() < f64::EPSILON);
         assert!(resolved.spec.timeless, "decisions are timeless by default");
 
         assert_eq!(config.resolve_type("rfc").name, "spec");
@@ -2653,7 +2664,7 @@ mod tests {
 
         assert_eq!(config.resolve_type("report").spec.authority, 1.05);
         // The other defaults survive the merge.
-        assert_eq!(config.resolve_type("decision").spec.authority, 1.50);
+        assert_eq!(config.resolve_type("decision").spec.authority, 1.30);
         assert_eq!(
             config.type_aliases().get("adr").map(String::as_str),
             Some("decision")
