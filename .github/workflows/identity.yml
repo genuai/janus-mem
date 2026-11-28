@@ -1,0 +1,58 @@
+# The identity gate: no commit may carry an address other than the pinned one.
+#
+# Why this exists and the content leak gate is not enough: that one reads what a
+# commit says, this one reads who made it. Three times in one hour a merge
+# carried the account's real email, each fix cost a force-push, and every one was
+# a remembered step rather than a checked one. A remembered step fails silently;
+# this fails loudly.
+#
+# The allowlist is exact, not "any noreply": any agent or helper account with a
+# GitHub noreply address would pass a suffix check, and a public history must
+# carry one identity. Owner pin 11-28: mraeon93-agent. The gate also allows the
+# legacy dev identities (genuai noreply, GitHub merge bot): they appear in this
+# private repo's live flow (main still commits as genuai; merges carry the bot)
+# but never ship to the public repo, whose history is rewritten to the pin and
+# whose branch protection admits only the agent. Trim the allowlist to the pin
+# alone once the dev-repo git config moves to mraeon93-agent.
+#
+# Pull requests check their own range, which catches an authored commit. A merge
+# commit is created on the base after the PR closes, so a push to main is checked
+# too: that one cannot block the push, but it names the protocol step within a
+# minute instead of the next day.
+name: identity
+on:
+  pull_request:
+    types: [opened, synchronize]
+  push:
+    branches: [main]
+
+jobs:
+  authors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Every author and committer is the pinned identity
+        run: |
+          set -eu
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            base="${BASE_SHA}"; head="${HEAD_SHA}"
+          else
+            base="${BASE_SHA}"; head="${HEAD_SHA}"
+          fi
+          if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            echo "a new branch has no range to compare"; exit 0
+          fi
+          offenders=$(git log --format='%ae%n%ce' "$base..$head" | sort -u | grep -Ev '^(mraeon93-agent|genuai)@users\.noreply\.github\.com$|^noreply@github\.com$' || true)
+          if [ -n "$offenders" ]; then
+            echo "::error::a commit in ${base}..${head} carries an address other than the pinned identity:"
+            printf '%s\n' "$offenders"
+            echo "Fix: amend the commit with the identity pinned in AGENTS.md, then force-push."
+            echo "A merge commit: rebuild it as AGENTS.md's merge protocol describes."
+            exit 1
+          fi
+          echo "identity clean: every author and committer in ${base}..${head} is on the allowlist"
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.after }}

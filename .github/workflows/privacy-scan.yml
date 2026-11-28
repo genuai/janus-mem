@@ -1,0 +1,93 @@
+name: privacy-scan
+# Platform-enforced privacy gate (owner order 11-28). Fires on every push to
+# main and on every PR; cannot be skipped by any session, including the agent's.
+#
+# Three layers, all fail-closed:
+#   1. identity allowlist  — inline. Exactly the agent public noreply.
+#   2. personal battery    — never inline. It names personal identifiers, and
+#      a public file must not carry them. Read from
+#      eval/privacy/privacy-battery.txt when present, else from the
+#      PUBSCAN_PATTERNS repo secret. Absent from both: the gate fails.
+#      (In a CI checkout the gitignored file is absent, so CI runs on the
+#      secret; the release gate prepub-check.sh runs locally, where the file
+#      exists.)
+#   3. generic patterns    — inline. Key shapes, consumer email domains,
+#      workspace-internal stems. No personal literals.
+#
+# This file is excluded from its own content scan (change-controlled: owner +
+# engineering review, branch-protected main).
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: "identity allowlist (range-scoped: new commits, not history)"
+        run: |
+          # The gate reads who made the new commits, not the whole history:
+          # this repo's pre-pin history (legacy agent address, merge-bot
+          # committer) never ships to the public repo, and a full-history check
+          # would fail every push forever. identity.yml range-checks PRs the
+          # same way.
+          # Allowlist: the owner pin plus the legacy dev identities, all GitHub
+          # noreply addresses. Trim to the pin alone once the dev-repo git
+          # config moves to mraeon93-agent (owner decision 11-28 covers the
+          # public repo; the dev config flip is a separate owner action).
+          ALLOWED='mraeon93-agent@users.noreply.github.com|genuai@users.noreply.github.com|noreply@github.com'
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            RANGE="${BASE_SHA}..${HEAD_SHA}"
+          else
+            RANGE="${BASE_SHA}..${HEAD_SHA}"
+          fi
+          if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "new branch, no range to check"; exit 0
+          fi
+          BAD=$(git log --format='%ae %ce' "$RANGE" | sort -u | grep -Ev "^($ALLOWED) ($ALLOWED)$" || true)
+          if [ -n "$BAD" ]; then echo "::error::commit identity outside the allowlist:"; echo "$BAD"; exit 1; fi
+          echo "identity OK (allowlist only)"
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.after }}
+      - name: resolve the personal battery
+        id: battery
+        run: |
+          if [ -f eval/privacy/privacy-battery.txt ]; then
+            PAT=$(grep -v '^#' eval/privacy/privacy-battery.txt | tr '\n' '|' | sed 's/|*$//')
+            echo "source=file"
+          elif [ -n "${PUBSCAN_PATTERNS:-}" ]; then
+            PAT="$PUBSCAN_PATTERNS"
+            echo "source=secret"
+          else
+            echo "::error::personal battery missing: eval/privacy/privacy-battery.txt is gitignored (absent in this checkout) and the PUBSCAN_PATTERNS secret is not set. The gate refuses to run without its personal layer."
+            exit 1
+          fi
+          { echo "pat<<BATTERY_EOF"; printf '%s' "$PAT"; echo; echo "BATTERY_EOF"; } >> "$GITHUB_OUTPUT"
+          echo "personal battery resolved ($(printf '%s' "$PAT" | wc -c | tr -d ' ') chars)"
+        env:
+          PUBSCAN_PATTERNS: ${{ secrets.PUBSCAN_PATTERNS }}
+      - name: personal-info + email scan
+        run: |
+          # -z / -0: filenames with spaces and non-ASCII characters exist in the fixtures.
+          # Fail closed: if any file cannot be read, the scan is incomplete, so exit non-zero.
+          git ls-files -z | grep -zv '^\.github/workflows/privacy-scan\.yml$' | xargs -0 -r cat > /tmp/tree.txt
+          if [ ! -s /tmp/tree.txt ]; then echo "::error::empty tree; scan incomplete"; exit 1; fi
+          # Generic layer, inline on purpose: nothing here is a personal literal.
+          # Rules: workspace-internal stems, credential shapes, consumer email
+          # domains. Home-path rules are deliberately absent: the docs use
+          # /Users/me and /home/me placeholders in examples, and a generic rule
+          # would fail on the project's own documentation. Personal paths live
+          # in the battery file / PUBSCAN_PATTERNS.
+          GENERIC='C:.{0,2}Users|0\.ai_workspace|collab/|_system/|be-genuai|1\.martin|2\.genuai|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16,}|xox[bap]-[A-Za-z0-9]{8,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|BEGIN [A-Z ]+PRIVATE KEY|ssh-(rsa|ed25519|ecdsa)-|@gmail\.com|@icloud\.com|@outlook\.com|@proton\.me'
+          PAT="$(cat "${{ steps.battery.outputs.pat }}")|$GENERIC"
+          HITS=$(grep -a -i -n -E "$PAT" /tmp/tree.txt | head -25)
+          if [ -n "$HITS" ]; then echo "::error::personal-info hits:"; echo "$HITS"; exit 1; fi
+          SAFE="users.noreply.github.com|noreply@github.com|example\.com|example\.org"
+          EMAILS=$(grep -a -o -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*\.[A-Za-z0-9.-]+' /tmp/tree.txt | sort -u)
+          UNSAFE=$(echo "$EMAILS" | grep -v -E "$SAFE" | grep -v -E '^[a-z0-9]+@[0-9]+(\.[0-9]+)+$' || true)
+          if [ -n "$UNSAFE" ]; then echo "::error::emails outside safe list:"; echo "$UNSAFE"; exit 1; fi
+          echo "scan OK: no pattern hits, emails safe"

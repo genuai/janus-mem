@@ -1,0 +1,231 @@
+# janus-mem corpus config
+#
+# A corpus is one directory tree with one index. This file describes how to
+# READ that tree: which frontmatter keys to trust, how to type and weight a
+# document, and what to exclude. It never describes which corpora are queried
+# together — that is a workspace's job, in a different file (SPEC §6.11).
+#
+# Merge rule: maps merge over the built-in defaults, lists replace theirs.
+# So `adr = "decision"` adds a vocabulary word, while listing `timeless_types`
+# replaces the default set outright.
+#
+# Unknown keys are tolerated and preserved: a newer janus-mem may write keys
+# this version ignores, and a downgrade must still start.
+
+index_dir = ".janus"
+
+# Declared, stable corpus identity. Participates in document identity (§6.4)
+# and in qualified cross-corpus links (`main:decisions/x.md`). Never derived
+# from a path, so moving the tree does not re-key anything.
+corpus_id = "main"
+
+[frontmatter]
+# Key aliases, first match wins. Each list replaces the built-in default.
+# An explicitly empty list disables that field entirely.
+id = ["id", "uid", "uuid", "zettel_id", "permalink"]
+title = ["title", "name"]
+author = ["author", "generated_by", "model"]
+type = ["type", "kind", "doc_type"]
+status = ["status", "state"]
+date = ["date", "created", "decided"]
+effective_from = ["effective_from", "valid_from", "effective"]
+effective_to = ["effective_to", "valid_to", "expires"]
+supersedes = ["supersedes", "superseded"]
+superseded_by = ["superseded_by", "superseded-by"]
+tags = ["tags", "keywords"]
+version = ["doc_version", "version"]
+scope = ["scope", "org", "domain"]
+shared_with = ["shared_with", "shared", "shared-with"]
+
+[defaults]
+# Applied only when frontmatter declares nothing. Never written back to a file.
+type = "note"
+status = "active"
+
+[types]
+# Alias -> canonical type. Types are an open registry, not an enum: adding a
+# domain type here never requires a code change (§6.6.1).
+adr = "decision"
+rfc = "spec"
+log = "journal"
+research = "finding"
+proposal = "idea"
+
+[authority]
+# Canonical type -> multiplier applied after relevance. Merged over defaults.
+# An unlisted type is neutral at 1.00, not fail-low.
+#
+# Narrow and monotone since 2026-11-28 (v2 §3). The spread was 0.85 to 1.50 and
+# a spec multiplier of 1.35 could out-vote a 15% content win: on the reach run a
+# journal entry with the highest raw lexical score in its result set lost to a
+# digest that restated its rule. At 1.12 the entry wins by 2.6%. The order is
+# unchanged, so an authority-ordered list reads the same sequence.
+decision = 1.30
+spec = 1.12
+principle = 1.10
+finding = 1.05
+journal = 1.00
+note = 0.95
+idea = 0.90
+
+[decay]
+# Global half-life in days. 0 disables time decay globally.
+half_life_days = 180
+# Decay for a document whose date resolves to nothing: `median` (the measured
+# default: age it by the median age of the dated documents), `none` (decay
+# 1.0: a missing date is missing metadata, not age), or `age` (a fixed age from
+# `undated_age_days`, so a corpus of old notes that were never dated does not
+# look new). `none` lost top-1 answers on the large corpus; `age` is opt-in
+# until a measurement picks it (SPEC §6.3).
+undated = "median"
+# Age in days for `undated = "age"`. Used by no other mode. A value at or below
+# zero warns, and the mode falls back to `median`.
+undated_age_days = 365
+# Types that never decay. This list REPLACES the default set, so a vault that
+# wants findings to be timeless can simply add `finding` to it.
+timeless_types = ["decision", "spec", "principle"]
+
+[decay.by_type]
+# Per-type half-life overrides. Merged over defaults.
+finding = 365
+journal = 180
+idea = 90
+
+[paths]
+# SPEC.md, AGENTS.md and the plan documents carry no frontmatter, so the path
+# names their type. Without these lines a frontmatter-less spec read as `note`
+# at 0.90 while a fixture decision read as 1.50.
+"SPEC.md" = "spec"
+"AGENTS.md" = "spec"
+"README.md" = "spec"
+"docs/" = "spec"
+
+# Optional path hints, consulted only when frontmatter declares no type.
+# A bare `folder/` form matches that directory anywhere in the tree; patterns
+# containing a wildcard are matched as globs against the vault-relative path.
+# The most specific (longest) matching pattern wins, so nested hints work.
+"decisions/" = "decision"
+"adr/" = "decision"
+"specs/" = "spec"
+"principles/" = "principle"
+"research/" = "finding"
+"findings/" = "finding"
+"ideas/" = "idea"
+"journals/" = "journal"
+
+[index]
+# Exclusion globs against the vault-relative path, '/'-separated.
+# `.janus/`, `.git/`, `target/`, `node_modules/`, `.obsidian/`, `__pycache__/`,
+# `venv/` and the two Windows system directories are always excluded and cannot
+# be re-included.
+#
+# Generated trees that are *usually* noise but could legitimately hold notes are
+# not hardcoded, because silently hiding a document is worse than walking a
+# directory. Uncomment what applies to your vault:
+#   "**/build/**", "**/dist/**", "**/vendor/**", "**/Pods/**",
+#   "**/.venv/**", "**/.next/**", "**/.gradle/**", "**/.terraform/**",
+exclude = [
+  "archive/private/**",
+  "**/*.draft.md",
+  # Synthetic documents. A fixture `decision` is dated 2020 and carries
+  # authority 1.50, so it outranked the real design documents for every
+  # question about them.
+  "tests/fixtures/**",
+]
+# How a read refreshes the index when the corpus changed after the build.
+# `auto` refreshes on any changed corpus; `manual` refreshes only on an
+# explicit `janus index`.
+refresh = "auto"
+
+[freshness]
+# The control loop that keeps the index current (R4, SPEC §8.4). Off by
+# default: reads and `janus index` already keep an index current on demand, and
+# a watcher nobody asked for is a surprise. Set `enabled = true` to run the
+# loop: `janus watch` becomes a daemon and `janus mcp` runs it in a background
+# thread.
+enabled = false
+# Seconds between passes when no file event arrives (the polling fallback).
+interval = 5
+
+[links]
+# A supersession link between documents whose scopes do not intersect is stored
+# and inert: acme must not silently retire beta's facts (§6.12 rule 6). Set this
+# to true for a deliberate exception; `janus doctor` then reports nothing.
+allow_disjoint_supersession = false
+
+[chunking]
+max_chars = 1800
+overlap = 0.15
+
+[scoring]
+# Weight of the title boost in `relevance`, clamped to [0, 1]. A document whose
+# title carries the rare query terms is multiplied by
+# 1 + title_boost · (matched rare terms / query terms), and never above 2.0.
+# 0.0 disables the boost and reproduces the pre-boost ranking.
+#
+# 0.0 since 2026-11-28: the reach run on a real vault measured the boost as a
+# net loss. At 1.0 an 18-row bank read 17 of 18 in corpus-vocabulary phrasing;
+# at 0.0 it read 18 of 18, three rows improved and none got worse. A document
+# titled with a date earns nothing from the boost, so a dated journal entry
+# loses to a digest whose title restates the question. A vault of descriptively
+# titled notes may still want 1.0; keep the knob and measure your own corpus.
+title_boost = 0.0
+
+# BM25 constants. Query-time only: the index stores term frequencies and chunk
+# lengths, never a score, so changing either needs no rebuild.
+#
+# `bm25_b` is length normalization in [0, 1]. `1.0` is full normalization, so a
+# short chunk is rewarded; `0.0` removes the length term. `bm25_k1` is
+# term-frequency saturation in (0, 3]: a larger value lets repetition keep adding
+# to a score. Both shipped values are unchanged from the constants they replaced.
+#
+# Measured 2026-11-28 (v2 §4): a nine-cell sweep over b and the aggregate mode put
+# the L9 primary target in the top 3 in no cell without moving another row, so
+# nothing shipped. The knobs exist so a corpus can run its own sweep.
+bm25_b = 0.75
+bm25_k1 = 1.2
+
+# How a document's chunks combine: `max` (the argmax chunk alone),
+# `max_plus_top`, or `coverage`. The calibration measured `max` best on nine
+# settings. The other two modes lift a score by at most 25%, and that could not
+# close the measured 33.3% gap. The built-in default is the same.
+aggregate = "max"
+
+[search]
+# The corpus's query matching. This table is NOT the workspace's `[search]`:
+# a workspace file holds `archived_weight` there, and the two files never mix.
+#
+# `document` keeps only a document whose own text holds every query term, then
+# fills from the ordinary ranking when fewer than `min_results` survive. `off`
+# keeps every document the ordinary ranking admits. A value other than those
+# two warns and falls back to `off`.
+#
+# This corpus held 4/10 at rank 1 and 10/10 in the top three with `document`
+# on 2026-11-23, against a 4/10 and 9/10 bar, and the good questions read 20/22
+# with two blind readers against 17/22 with the filter off. `document` is the
+# shipped default since 0.4.0; the line is explicit because this corpus is the
+# one that decided it.
+require_terms = "document"
+# The fill threshold. A value of zero, a negative value or a non-number warns
+# and falls back to 3.
+min_results = 3
+
+[embedding]
+enabled = true
+model = "AllMiniLML6V2"
+batch_size = 32
+
+[mcp]
+# allow_write is ignored here: only --allow-write gates a server surface (M7-36).
+max_chars = 4000
+
+# [write] decides what a write may touch, for every surface, on this corpus.
+# Uncomment a line to guard it; both stay off until you write a key.
+#
+# Frontmatter keys a write may write. A key outside this list is refused and
+# named. Absent: every scalar key is writable, as before this key existed.
+# # allow = ["type", "status", "date", "effective_from", "effective_to"]
+#
+# Directories whose existing documents may not change. A write there may
+# create a new document only, and its frontmatter still obeys the allowlist.
+# # append_only = ["journals/"]
