@@ -155,6 +155,32 @@ The hint is consulted only when frontmatter declares no type, and the longest
 matching pattern wins, so a nested folder can refine a broad one. A bare
 `folder/` form matches that directory anywhere in the tree.
 
+### The four names every agent vault needs
+
+Some files are conventions, not notes, and they almost never carry frontmatter.
+Type them by name, in addition to the folders:
+
+```toml
+[paths]
+"AGENTS.md" = "spec"
+"CLAUDE.md" = "spec"
+"SPEC.md" = "spec"
+"README.md" = "spec"
+```
+
+**The finding it prevents.** On the measured vault, `AGENTS.md` answers three
+questions and carried no frontmatter, so it resolved to `note` at 0.90 while a
+digest that restated it resolved to `spec` at 1.35. One line per name fixes it.
+`janus doctor` reports `untyped_doc_convention` and names the line to add.
+
+**One file, one identity.** `CLAUDE.md` is often a symlink to `AGENTS.md`. The
+walk admits a file symlink whose target is inside the corpus, and it admits it
+once: a second path to the same file is skipped as `symlinked_duplicate` and
+counted in the scan summary. Without that rule one file holds two result slots
+and two identities, and every count that follows overstates what the corpus
+holds. Two independent copies with identical bytes are still two documents; only
+a link is one file.
+
 ## 3. Check that the authority order matches what you want to be true
 
 `[authority]` is a claim about which document wins when two documents disagree.

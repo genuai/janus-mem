@@ -603,3 +603,53 @@ fn title_boost_penalty_is_silent_below_the_share() {
         "six documents do not hold a 20% share: {report}"
     );
 }
+
+// ─────────────────────────── untyped_doc_convention ────────────────────────
+
+#[test]
+fn untyped_doc_convention_names_the_paths_line() {
+    // `AGENTS.md` carries no frontmatter and no hint types it, so it resolves to
+    // the fallback `note` at 0.95. One warning, and the message carries the line
+    // to add (v2 §2).
+    let dir = vault(&[("AGENTS.md", "# Agents\n\nwrite plainly.\n")]);
+    let (output, report) = doctor(dir.path());
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let check = find(&report, "untyped_doc_convention", "AGENTS.md");
+    assert_eq!(check["severity"], "warning", "{report}");
+    let message = check["message"].as_str().expect("message");
+    assert!(
+        message.contains(r#""AGENTS.md" = "spec""#),
+        "the line to add is named: {message}"
+    );
+}
+
+#[test]
+fn untyped_doc_convention_is_silent_once_the_hint_is_written() {
+    let dir = vault(&[("AGENTS.md", "# Agents\n\nwrite plainly.\n")]);
+    fs::write(
+        dir.path().join("janus.toml"),
+        "index_dir = \".janus\"\ncorpus_id = \"doctor\"\n\n[paths]\n\"AGENTS.md\" = \"spec\"\n",
+    )
+    .expect("write config");
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"untyped_doc_convention".to_owned()),
+        "a hint types the file: {report}"
+    );
+}
+
+#[test]
+fn untyped_doc_convention_ignores_a_document_with_frontmatter() {
+    let dir = vault(&[(
+        "SPEC.md",
+        "---\ntype: spec\nstatus: active\n---\n\n# Spec\n",
+    )]);
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"untyped_doc_convention".to_owned()),
+        "a declared type is not this case: {report}"
+    );
+}

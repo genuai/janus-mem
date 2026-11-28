@@ -216,6 +216,7 @@ fn every_skip_rule_is_reported_in_a_fixed_order() {
             "not_markdown",
             "symlinked_directory",
             "symlink_escape",
+            "symlinked_duplicate",
             "non_utf8_path",
         ],
         "all seven reasons, always, in report order:\n{report}"
@@ -270,12 +271,17 @@ fn the_skip_map_keeps_the_published_shape() {
     // promise: same type, same keys, same values. The new counts live under
     // `walk`, so `api` stays 1.
     let skipped = report["skipped"].as_object().expect("skipped map");
-    assert_eq!(skipped.len(), 7, "{report}");
+    assert_eq!(skipped.len(), 8, "{report}");
     assert_eq!(skipped["always_excluded"], 1, "{report}");
     assert_eq!(skipped["hidden"], 3, "{report}");
     assert_eq!(skipped["config_exclude"], 2, "{report}");
     assert_eq!(skipped["not_markdown"], 1, "{report}");
-    for zero in ["symlinked_directory", "symlink_escape", "non_utf8_path"] {
+    for zero in [
+        "symlinked_directory",
+        "symlink_escape",
+        "symlinked_duplicate",
+        "non_utf8_path",
+    ] {
         assert_eq!(skipped[zero], 0, "{zero}: {report}");
     }
     assert_eq!(report["api"], 1, "{report}");

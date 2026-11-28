@@ -595,7 +595,8 @@ expression: json
     "non_utf8_path": 0,
     "not_markdown": 1,
     "symlink_escape": 0,
-    "symlinked_directory": 0
+    "symlinked_directory": 0,
+    "symlinked_duplicate": 0
   },
   "taken_ms": 0,
   "vault": "<vault>",
@@ -633,6 +634,11 @@ expression: json
         "entries": 0,
         "pruned_directories": 0,
         "reason": "symlink_escape"
+      },
+      {
+        "entries": 0,
+        "pruned_directories": 0,
+        "reason": "symlinked_duplicate"
       },
       {
         "entries": 0,

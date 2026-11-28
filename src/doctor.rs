@@ -259,6 +259,46 @@ fn scan_checks(documents: &[Document], config: &Config) -> Vec<Check> {
     checks.extend(one_sided_checks(documents, config));
     checks.extend(successor_checks(documents, config));
     checks.extend(title_boost_check(documents, config));
+    checks.extend(untyped_convention_checks(documents, config));
+    checks
+}
+
+/// The filenames every agent vault needs typed by name (v2 §2).
+///
+/// Each is a convention file that usually carries no frontmatter, and each reads
+/// as a `note` at the fallback weight when nothing types it. A `[paths]` line is
+/// the fix, so the check names the line instead of the symptom.
+const UNTYPED_CONVENTION_NAMES: [&str; 4] = ["AGENTS.md", "CLAUDE.md", "SPEC.md", "README.md"];
+
+/// One warning per convention file that no `[paths]` hint types.
+///
+/// The check is deliberately narrow: a frontmatter-less file whose name is one of
+/// the four, whose path no hint matches. A document that declares a type is not
+/// this case, and neither is one whose folder already implies a type.
+fn untyped_convention_checks(documents: &[Document], config: &Config) -> Vec<Check> {
+    let mut checks = Vec::new();
+    for document in documents {
+        if document.raw_frontmatter.is_some() {
+            continue;
+        }
+        let name = document.rel_path.rsplit('/').next().unwrap_or_default();
+        if !UNTYPED_CONVENTION_NAMES.contains(&name) {
+            continue;
+        }
+        if config.path_type_hint(&document.rel_path).is_some() {
+            continue;
+        }
+        checks.push(Check::new(
+            "untyped_doc_convention",
+            WARNING,
+            document.rel_path.clone(),
+            name,
+            format!(
+                "`{name}` carries no frontmatter and no `[paths]` hint types it, so it resolves to `{}` at authority {:.2}; add `\"{name}\" = \"spec\"` to `[paths]`",
+                document.type_name, document.type_spec.authority,
+            ),
+        ));
+    }
     checks
 }
 
