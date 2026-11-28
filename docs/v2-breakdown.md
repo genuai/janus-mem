@@ -11,7 +11,7 @@
 > and no row of the bank ranks worse than it did on 2026-11-28.
 
 **Words used here.** **Reach**: the answering document is in the top 3 (R4's **A**). **Primary
-target**: the first document a question files. **Owner-words**: the question as the owner wrote it.
+target**: the first document a question files. **Personal corpus**: the question as the owner wrote it.
 **Corpus-vocabulary**: the same information need, phrased with words that occur in the answering
 document. **Packaging multiplier**: a factor that reads metadata (type, title, date) rather than the
 matched text. **Restatement**: a document that repeats a rule another document states.
@@ -40,21 +40,21 @@ frontmatter-less `AGENTS.md` that the corpus config types as `note` (V2-2).
 
 ## 0.1 The measured basis, and one correction to it
 
-| Bank (18 rows) | owner-words | corpus-vocabulary |
+| Bank (18 rows) | personal corpus | corpus-vocabulary |
 |---|---|---|
 | `title_boost = 1.0` | **12 / 18** | 17 / 18 |
 | `title_boost = 0.0` | **not measured** | **18 / 18** |
 
 **Correction.** The brief for this plan read the two right-hand numbers as one bar of 18 / 18 in
-owner-words. They are not. The run's third column was produced with the corpus-vocabulary phrasings
-(`run-reach.py … corpus`, output `results-corpus-notitleboost.jsonl`); no run exists with owner-words
-at `title_boost = 0.0`. Owner-words is 12 / 18 at the shipped default, and its value at 0.0 is
+personal corpus. They are not. The run's third column was produced with the corpus-vocabulary phrasings
+(`run-reach.py … corpus`, output `results-corpus-notitleboost.jsonl`); no run exists with personal corpus
+at `title_boost = 0.0`. Personal corpus is 12 / 18 at the shipped default, and its value at 0.0 is
 unknown. The owner's vault now runs 0.0, so closing that gap is one harness run, not a campaign
 (**G1**). Do it first: every number below is read against that column.
 
-**Where the six owner-words misses come from.** Ranks are from the same run.
+**Where the six personal corpus misses come from.** Ranks are from the same run.
 
-| qid | owner-words | corpus-vocabulary | dominant cause |
+| qid | personal corpus | corpus-vocabulary | dominant cause |
 |---|---|---|---|
 | L2 | 41 | 3 | word choice |
 | L5 | 42 | 3 | word choice |
@@ -65,7 +65,7 @@ unknown. The owner's vault now runs 0.0, so closing that gap is one harness run,
 
 Four rows fail because the question and the document do not share words. No ranking lever fixes a
 synonym. That is the single most important fact for the ruling in §9 **R0**: **the five items below
-cannot reach 18 / 18 in owner-words on their own**, and a plan that promises it would be dishonest.
+cannot reach 18 / 18 in personal corpus on their own**, and a plan that promises it would be dishonest.
 The vocabulary class needs the fuzzy and query-rewrite work parked as ideas I-8 items 2 and 3.
 
 ## 0.2 In scope, not in scope
@@ -123,7 +123,7 @@ in every `--json` row. Do not build a query-shaped doctor check.
 
 **Acceptance.**
 
-- The 18 rows read 18 / 18 in corpus-vocabulary on the reference vault, and owner-words is recorded
+- The 18 rows read 18 / 18 in corpus-vocabulary on the reference vault, and personal corpus is recorded
   (**G1**).
 - The R4 B layer stays 12 / 12, and the private six stay 6 / 6.
 - `janus doctor` on a fixture vault with date-titled documents emits one warning that names the
@@ -302,7 +302,7 @@ Each signal ships only with a measured gain and its weight recorded. Do not ship
 **Acceptance.** Format 9 is refused by a format-8 binary with the documented code, and a format-9
 binary rebuilds a format-8 vault in place. Index growth and rebuild time are recorded within their
 ceilings. Corpus-vocabulary stays 18 / 18, primary-in-top-3 rises to at least 17 / 18 at that
-phrasing, `L12` stays rank 1, the private six stay 6 / 6, B stays 12 / 12. Owner-words total is
+phrasing, `L12` stays rank 1, the private six stay 6 / 6, B stays 12 / 12. Personal corpus total is
 reported against its **G1** baseline with no row worse.
 
 **Falsifier.** Index growth over 1.6×, or a rebuild time that a daily user would notice, or a row
@@ -315,9 +315,9 @@ One run, one record, five banks, on a binary whose commit is recorded and on the
 | bank | bar |
 |---|---|
 | 18 rows, corpus-vocabulary | **18 / 18** (gate) |
-| 18 rows, owner-words | reported against the **G1** baseline; no row worse (gate) |
+| 18 rows, personal corpus | reported against the **G1** baseline; no row worse (gate) |
 | private six, both phrasings | **6 / 6** (gate) |
-| private six without the distillation | ≥ 1 / 6 owner-words and ≥ 2 / 6 corpus-vocabulary (gate) |
+| private six without the distillation | ≥ 1 / 6 personal corpus and ≥ 2 / 6 corpus-vocabulary (gate) |
 | R4 **B**, 12 rows | **12 / 12** (gate) |
 | R3 22 rows, `require_terms = "document"` | **20 / 22** (gate) |
 | canaries | **5 / 5** (gate) |
@@ -352,19 +352,19 @@ ceiling. Phases 1 to 4 are independent and may merge in any order. V2-5 needs 5a
 | The 2.6% L12 margin is thin | A digest edit reverses the row | The score table is a golden; V2-6 reports the margin |
 | Positions cost more than 1.6× | Every vault pays it | The ceiling stops the phase before merge |
 | The sweep overfits nine cells to one vault | A default that does not generalise | Pick the smallest change; record every cell, not just the winner |
-| Owner-words stays near 12 / 18 | The bar reads unmet at close | Ruling R0 fixes the bar to what the mechanism can move, and names the v3 work |
+| Personal corpus stays near 12 / 18 | The bar reads unmet at close | Ruling R0 fixes the bar to what the mechanism can move, and names the v3 work |
 | A restatement rule demotes the private distillation | 6 / 6 falls | Not in v2; its trigger and falsifier are written in §3 |
 
 ## 9. Owner rulings
 
 | # | ruling | accept means | reject means |
 |---|---|---|---|
-| **R0** | **The bar.** Gate on 18 / 18 corpus-vocabulary, no row worse than 2026-11-28, and the gates in §6. Owner-words is reported, not gated. | v2 can close as complete on evidence it can produce | Owner-words 18 / 18 stays the gate, and v2 cannot close without fuzzy matching or query rewrite; add one of them to scope, about 3 more days |
+| **R0** | **The bar.** Gate on 18 / 18 corpus-vocabulary, no row worse than 2026-11-28, and the gates in §6. Personal corpus is reported, not gated. | v2 can close as complete on evidence it can produce | Personal corpus 18 / 18 stays the gate, and v2 cannot close without fuzzy matching or query rewrite; add one of them to scope, about 3 more days |
 | **R1** | Ship `title_boost = 0.0` as the product default, keep the knob, add the doctor corpus check. | The measured best setting becomes the shipped one | The default stays 1.0 and the reference vault keeps a local override; the run's finding does not reach other users |
 | **R2** | Dedupe a symlinked file in the walk, and document the four untyped path rules that every agent vault needs. | One file holds one slot, and the pattern reaches other vaults | Duplicates stay, and every count on a symlink-heavy vault overstates reach |
 | **R3** | Narrow the default authority table to the monotone set in §3, `spec = 1.12`. | `L12` ranks 1 today, in one line of data | `spec` stays 1.35 and role-aware authority becomes the first lever, 2 to 3 more days with no guarantee |
 | **R4** | Expose `bm25_b` and `bm25_k1`, run the nine-cell sweep, ship the smallest winner or nothing. | One pre-declared measurement decides the length wall | The constants stay fixed, and the L9 length wall waits for V2-5 or never closes |
-| **R5** | Bump the format to 9 for term positions, in two PRs, with the size and rebuild ceilings as gates. | Ranking can read where a term occurs, and the vocabulary floor has a structural fix | v2 closes with four small fixes and no format change; the owner-words floor stays where it is |
+| **R5** | Bump the format to 9 for term positions, in two PRs, with the size and rebuild ceilings as gates. | Ranking can read where a term occurs, and the vocabulary floor has a structural fix | v2 closes with four small fixes and no format change; the personal corpus floor stays where it is |
 | **R6** | Confirm what stays out: fuzzy terms, query rewriting, restatement detection, embeddings. | v2 stays at 10.5 days | Any one enters scope, and the total moves by 2 to 3 days each |
 
 **One recommendation.** Accept R0 to R6 as written. R0 is the one that needs a decision, not a
@@ -375,8 +375,8 @@ the work that would earn the headline instead of implying v2 does.
 
 - A reader. Every number here is a rank. R4's **C** and **D** are still open.
 - Semantic ranking. The run used a lexical build, so `alpha = 0` throughout.
-- The vault after V2-1. Owner-words at `title_boost = 0.0` was closed by **G1** (§11): 11 of 18.
-- Any claim that these five items reach 18 / 18 in owner-words. Four of six misses are word-choice
+- The vault after V2-1. Personal corpus at `title_boost = 0.0` was closed by **G1** (§11): 11 of 18.
+- Any claim that these five items reach 18 / 18 in personal corpus. Four of six misses are word-choice
   failures, and no item in §1 to §5 addresses them.
 
 ## 11. Implementation logs
@@ -411,7 +411,7 @@ because the vault is not in this repository:
 
 No `[scoring] bm25_b` or `bm25_k1` line: V2-4 shipped nothing but the knobs.
 
-### G1 — owner-words at `title_boost = 0.0` (2026-11-28)
+### G1 — personal corpus at `title_boost = 0.0` (2026-11-28)
 
 The column §0.1 said did not exist. One harness run, no product change: the reference vault already
 carried `title_boost = 0.0`, so the run measured the engine as the owner has it configured.
@@ -419,21 +419,21 @@ carried `title_boost = 0.0`, so the run measured the engine as the owner has it 
 Binary `janus 0.4.2+format-8` built from `fefa3a8`, default features (lexical only, `alpha = 0`),
 `require_terms = "off"`, index rebuilt by this binary (2 824 documents, 37 054 chunks, `format_version` 8).
 
-| Bank | owner-words | corpus-vocabulary |
+| Bank | personal corpus | corpus-vocabulary |
 |---|---|---|
 | 18 rows, `title_boost = 1.0` | 12 / 18 | 17 / 18 |
 | 18 rows, `title_boost = 0.0` (**G1**) | **11 / 18** | **18 / 18** |
 | Primary target in top 3, 0.0 | 9 / 18 | 16 / 18 |
 | R4 B, query-level | 12 / 12 | 12 / 12 |
 
-**G1 is 11 of 18, not 12.** Turning the boost off costs one owner-words row and gains three
+**G1 is 11 of 18, not 12.** Turning the boost off costs one personal corpus row and gains three
 corpus-vocabulary rows. The row it costs is **L8**, which falls from rank 3 to rank 85; the owner's
 words for that question occur in the document's title and not in its body, so the boost was acting as
-a vocabulary bridge there. Every other owner-words row holds or improves (L2 41 to 28, L5 42 to 11,
+a vocabulary bridge there. Every other personal corpus row holds or improves (L2 41 to 28, L5 42 to 11,
 L9 6 to 4, L10 43 to 42, L11 39 to 33, L12 absent from the top 50 to 37).
 
 Both phrasings were re-run at `1.0` to prove the comparison is the knob and not corpus drift: the
-owner-words run reproduces the 2026-11-28 table row for row, and the corpus-vocabulary run at `0.0`
+personal corpus run reproduces the 2026-11-28 table row for row, and the corpus-vocabulary run at `0.0`
 reproduces `results-corpus-notitleboost.jsonl` row for row.
 
 **Size.** 0 logic. One harness script (`eval/privacy/measure.py`, private) and this record.
@@ -448,12 +448,12 @@ paragraph, `SPEC.md` §7.2 and §17 the new default. Three goldens that record t
 non-zero weight now pin that weight explicitly, so they keep proving the boost changes a score.
 
 **Numbers on the reference vault.** No row moves: the vault already ran `0.0`, so V2-1 changes what
-other users get, not this corpus. Corpus-vocabulary 18 / 18, owner-words 11 / 18, B 12 / 12.
+other users get, not this corpus. Corpus-vocabulary 18 / 18, personal corpus 11 / 18, B 12 / 12.
 
 **The falsifier fired.** §1 says "any row worse than its 2026-11-28 rank at the phrasing where it
-passed: then the default stays 1.0". L8 passed owner-words at rank 3 and reads rank 85 at `0.0`. The
+passed: then the default stays 1.0". L8 passed personal corpus at rank 3 and reads rank 85 at `0.0`. The
 ruling R1 (accepted) ships `0.0` anyway, and R0 gates on corpus-vocabulary, where nothing got worse.
-The trade is recorded rather than hidden: three corpus-vocabulary rows gained, one owner-words row
+The trade is recorded rather than hidden: three corpus-vocabulary rows gained, one personal corpus row
 lost, and the lost row is a vocabulary failure that fuzzy matching (v3) addresses and a title weight
 only papers over.
 
@@ -470,17 +470,17 @@ factor, so B cannot move by construction. Shipped `janus.toml`, `SPEC.md` §6.6 
 
 | rank | document | type (authority) | lexical | final |
 |---|---|---|---|---|
-| **1** | the answering journal entry (2026-11-21) | journal (1.00) | 0.5602 | **0.5602** |
-| 2 | `_system/memory/MEMORY.md` | spec (1.12) | 0.4870 | 0.5454 |
-| 3 | `_system/engineering/seats/engineer-1.md` | note (0.95) | 0.5740 | 0.5453 |
+| **1** | the answering note (2026-11-21) | journal (1.00) | 0.5602 | **0.5602** |
+| 2 | `/Users/me/memory.md` | spec (1.12) | 0.4870 | 0.5454 |
+| 3 | `/Users/me/engineer-1.md` | note (0.95) | 0.5740 | 0.5453 |
 
 **The margin is 2.71%** over the nearest competitor, above the 1% the falsifier requires. The plan's
 arithmetic predicted 2.6%. Note what narrowed it: the `note` weight rises 0.90 to 0.95, so two
 engineer-seat notes land 0.01 below `MEMORY.md`. A single edit to either would move this row.
 
-**Rows that moved down in rank, both already outside the top 3:** owner-words L9 4 to 20, owner-words
+**Rows that moved down in rank, both already outside the top 3:** personal corpus L9 4 to 20, personal corpus
 L12 37 to absent. The cause is the same raise: `note` and `idea` documents gained relative to a
-`journal` target. A verdicts are unchanged: corpus-vocabulary 18 / 18, owner-words 11 / 18, private
+`journal` target. A verdicts are unchanged: corpus-vocabulary 18 / 18, personal corpus 11 / 18, private
 six 6 / 6, B 12 / 12. One golden row moved on the hybrid fixture: a `note` with better matched text
 now outranks a `decision`. That is the intended direction.
 
@@ -504,7 +504,7 @@ rule stands. The measured case (`CLAUDE.md -> AGENTS.md`) resolves the same way 
 **Numbers on the reference vault.** Two `symlinked_duplicate` skips: `CLAUDE.md` and one nested
 `CLAUDE.md`. `AGENTS.md` resolves to `spec` (1.12) instead of `note` (0.90), timeless instead of
 decaying. L1's top 3 holds three distinct files (before: ranks 2 and 3 were one file twice).
-Corpus-vocabulary 18 / 18 with the primary target in the top 3 on 16 rows; owner-words rises
+Corpus-vocabulary 18 / 18 with the primary target in the top 3 on 16 rows; personal corpus rises
 **11 to 12 of 18** because L2 answers `AGENTS.md` at rank 1 in both phrasings.
 
 **A finding for the four-name rule.** With `"README.md" = "spec"` in the vault's `[paths]`, a brand
@@ -547,7 +547,7 @@ L9's primary target at corpus-vocabulary phrasing, `L12a` the rank of L12's answ
 
 **No cell qualifies, so nothing shipped but the knobs.** The rule was "the smallest change from today
 that puts the L9 primary target in the top 3 with no row worse". `L9p` never falls below 15 (best is
-`b = 0.75`, shipped), and every cell that lowers `b` loses at least one owner-words row: 12 of 18 at
+`b = 0.75`, shipped), and every cell that lowers `b` loses at least one personal corpus row: 12 of 18 at
 `b = 0.5`, 10 of 18 at `b = 0.25`. The §4 falsifier fires exactly as written: the length wall is a
 positions problem, not a length-normalization problem.
 

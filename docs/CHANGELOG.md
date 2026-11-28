@@ -24,7 +24,7 @@ Nothing yet.
   complete on its own; only the dead end is reported. On the owner's workspace
   the check finds **zero** today, which is the finding: nothing is marked
   retired-and-unlinked because almost nothing is linked at all (2 supersession
-  edges in 2,616 documents).
+  edges in a large corpus of documents).
 
 ## 0.4.1 - 2026-11-23
 
