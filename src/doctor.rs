@@ -131,6 +131,27 @@ pub fn run(
         )),
     }
 
+    // Trial only: validate the harvested `edges:` blocks when a trial run names
+    // them. A refused verb is reported, never repaired.
+    #[cfg(feature = "graph-trial")]
+    if let Some(dir) = std::env::var_os(crate::graph_trial::ENV_DIR) {
+        for (path, code) in crate::graph_trial::validate_dir(Path::new(&dir)) {
+            let code: &'static str = match code.as_str() {
+                "supersession_in_edges" => "supersession_in_edges",
+                "edge_missing_target" => "edge_missing_target",
+                "edge_bad_since" => "edge_bad_since",
+                _ => "unknown_relation",
+            };
+            checks.push(Check::new(
+                code,
+                WARNING,
+                path.clone(),
+                "",
+                format!("the `edges:` block on {path} has a row doctor cannot read"),
+            ));
+        }
+    }
+
     checks.sort_by(|left, right| {
         (left.code, left.path.as_str(), left.target.as_str()).cmp(&(
             right.code,

@@ -70,6 +70,8 @@ fastembed = { version = "5.17.4", optional = true }
 [features]
 # Not default: the Windows cross-check and `cargo test` never compile it (V-13).
 embeddings = ["dep:fastembed"]
+# Trial only: declared-edge expansion. Never default, never merged.
+graph-trial = []
 
 [dev-dependencies]
 # cli integration testing

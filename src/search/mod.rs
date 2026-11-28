@@ -425,6 +425,10 @@ pub(crate) fn rank(
 
     let mut ranked = score::rank_documents(&docs, &chunk_to_doc, &chunk_ids, &breakdowns);
     apply_aggregate(&mut ranked, &docs, evidence.as_deref(), &config.scoring);
+    // Trial only: declared-edge expansion, applied after every §7.2 factor so
+    // the graph lever cannot change what authority, decay or status decided.
+    #[cfg(feature = "graph-trial")]
+    crate::graph_trial::apply(&graph, &mut ranked, options.as_of, clock.today());
     let ranked_count = ranked.len();
     let strict_docs = strict.then(|| {
         StrictDocs::new(
