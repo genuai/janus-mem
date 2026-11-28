@@ -1832,3 +1832,41 @@ fn case_8_10_an_as_of_report_names_the_parameter_and_not_an_intent() {
         "{report}"
     );
 }
+
+#[test]
+fn a_narrower_authority_table_keeps_the_fact_order() {
+    // `facts` orders by `type_authority`, so the claim that matters is that a
+    // monotone remap preserves every order it produces (v2 §3). The old table
+    // was 1.50/1.35/1.20; the shipped one is 1.30/1.12/1.10. Same documents,
+    // same generation: the sequence must be identical, and only the weights
+    // differ.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("janus.toml"), "corpus_id = \"monotone\"\n").unwrap();
+    for (rel_path, kind, body) in [
+        ("decisions/one.md", "decision", "planning cache"),
+        ("specs/two.md", "spec", "planning cache"),
+        ("principles/three.md", "principle", "planning cache"),
+    ] {
+        let path = root.join(rel_path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            path,
+            format!(
+                "---\ntitle: {kind} note\ntype: {kind}\nstatus: active\ndate: 2024-01-01\n---\n\n{body}\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    let narrow = result_paths(&common::facts_json(root, &[]));
+    fs::write(
+        root.join("janus.toml"),
+        "corpus_id = \"monotone\"\n\n[authority]\ndecision = 1.50\nspec = 1.35\nprinciple = 1.20\n",
+    )
+    .unwrap();
+    let wide = result_paths(&common::facts_json(root, &[]));
+
+    assert_eq!(narrow.len(), 3, "{narrow:?}");
+    assert_eq!(narrow, wide, "a monotone remap must not reorder facts");
+}

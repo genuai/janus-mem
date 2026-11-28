@@ -168,10 +168,21 @@ journals at 1.00, so a summary note outranked the record it summarised:
 
 ```toml
 [authority]
-decision = 1.50
+decision = 1.30
 journal = 1.10
 finding = 1.00
 ```
+
+The default table is narrow: 0.90 to 1.30, one step of at least 0.05 between
+neighbours. A wide spread lets a type out-vote content. On the 2026-11-28 run a
+journal entry that stated a rule scored 15% higher on raw matched text than the
+digest that restated it, and still ranked below it, because `spec` 1.35 against
+`journal` 1.00 is a 35% multiplier. At 1.12 the entry wins by 2.6%.
+
+That margin is a prior correction, not a rule. Two documents can sit within 3% of
+each other, and one edit to either moves the answer. Keep the table monotone so
+any order that reads it directly is preserved, and change a weight only when the
+order is wrong for the whole corpus.
 
 Read the list as a sentence: "when these two disagree, I want the first one to
 win". Then check the two or three questions where that claim is not obviously

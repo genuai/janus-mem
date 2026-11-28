@@ -149,7 +149,7 @@ const OFF_PAYLOAD: &str = r#"{
       "scope": "global",
       "shared_with": [],
       "tags": [],
-      "scores": {"semantic": 0.0, "lexical": 0.5, "relevance": 0.5, "title_boost": 1.0, "type_authority": 0.9, "status_factor": 1.0, "authority": 0.9, "decay": 1.0, "final": 0.45},
+      "scores": {"semantic": 0.0, "lexical": 0.5, "relevance": 0.5, "title_boost": 1.0, "type_authority": 0.95, "status_factor": 1.0, "authority": 0.95, "decay": 1.0, "final": 0.475},
       "chunk_id": "c0a338ca3cd155680b9eee70f38eb8c28dd622f194afa76af5ee1d8eced782e1",
       "ordinal": 0,
       "span": [1, 96],
