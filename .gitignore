@@ -35,3 +35,6 @@ rustc-ice-*.txt
 # are measurement artefacts, not repository content.
 scripts/baseline/Cargo.lock
 scripts/baseline/target/
+
+# Private content: never commit, never public (owner order 2026-11-28).
+eval/privacy/
