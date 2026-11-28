@@ -66,7 +66,9 @@ jobs:
             echo "::error::personal battery missing: eval/privacy/privacy-battery.txt is gitignored (absent in this checkout) and the PUBSCAN_PATTERNS secret is not set. The gate refuses to run without its personal layer."
             exit 1
           fi
-          { echo "pat<<BATTERY_EOF"; printf '%s' "$PAT"; echo; echo "BATTERY_EOF"; } >> "$GITHUB_OUTPUT"
+          # Pass the battery as a runner file: a pattern string is not a filename,
+          # and step outputs were being cat'ed as paths (11-28 chief fix).
+          printf '%s' "$PAT" > "$RUNNER_TEMP/battery.txt"
           echo "personal battery resolved ($(printf '%s' "$PAT" | wc -c | tr -d ' ') chars)"
         env:
           PUBSCAN_PATTERNS: ${{ secrets.PUBSCAN_PATTERNS }}
@@ -83,7 +85,8 @@ jobs:
           # would fail on the project's own documentation. Personal paths live
           # in the battery file / PUBSCAN_PATTERNS.
           GENERIC='C:.{0,2}Users|0\.ai_workspace|collab/|_system/|be-genuai|1\.martin|2\.genuai|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16,}|xox[bap]-[A-Za-z0-9]{8,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|BEGIN [A-Z ]+PRIVATE KEY|ssh-(rsa|ed25519|ecdsa)-|@gmail\.com|@icloud\.com|@outlook\.com|@proton\.me'
-          PAT="$(cat "${{ steps.battery.outputs.pat }}")|$GENERIC"
+          if [ ! -s "$RUNNER_TEMP/battery.txt" ]; then echo "::error::personal battery unresolved; failing closed"; exit 1; fi
+          PAT="$(cat "$RUNNER_TEMP/battery.txt")|$GENERIC"
           HITS=$(grep -a -i -n -E "$PAT" /tmp/tree.txt | head -25)
           if [ -n "$HITS" ]; then echo "::error::personal-info hits:"; echo "$HITS"; exit 1; fi
           SAFE="users.noreply.github.com|noreply@github.com|example\.com|example\.org"
