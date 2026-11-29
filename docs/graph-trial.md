@@ -146,3 +146,80 @@ doctor rules, `janus graph`) ships either way.
 
 Reversible in one line: the factor is a feature-gated post-score multiplier, so
 turning it off restores the measured 12 / 18 exactly.
+
+## 10. Second bank: the four classes the ontology unlocks
+
+Bank 1 was written for a keyword engine: each row names a topic and the answering
+document shares its words. The second bank asks the questions a graph should serve
+and a keyword index should not. Twenty rows, five per class, drawn from real files,
+phrasings and targets fixed before any run.
+
+| qid | class | owner-words question | corpus-vocabulary question | owner rank, off → on | corpus rank, off → on | verdict change |
+|---|---|---|---|---|---|---|
+| E1 | entity | Who is Justin, and what has he done for Martin? | Justin C. bodyworker somatic experiencing craniosacral sessions practitioner | 23 → 6 | 7 → 4 | none |
+| E2 | entity | What is Uncoffer and where does it stand? | uncoffer inc purpose tokenize objets de vertu scope personal items strategy | 45 → 46 | 1 → 1 | none |
+| E3 | entity | Who is Itza and what does she matter to the work? | Itza wife spouse family Round Rock homestead aether witness preferences | 41 → 41 | 1 → 1 | none |
+| E4 | entity | What is the factory and what runs inside it? | factory machinery lanes contracts rituals budgets elements loops spec | absent → absent | 1 → 1 | none |
+| E5 | entity | What is the ABL Med Spa account and what state is its pipeline in? | ABL Med Spa Google Ads campaign pipeline baseline GA4 Clarity GSC homepage lead gen | 9 → 9 | 2 → 2 | none |
+| T1 | typed | What local businesses are in the B2B prospect database, and how are they found? | b2b prospects SizeUp business index apiKey customer portal local-business offer indexing | 5 → 5 | 3 → 3 | none |
+| T2 | typed | Which business ideas rank best right now, and in what order? | ranked ideas tiers A B C D gates payback margin durability market context | 1 → 1 | 1 → 1 | none |
+| T3 | typed | What rules must a business opportunity pass? | opportunity criteria gates capital rule score arithmetic candidate | absent → absent | 11 → 6 | none |
+| T4 | typed | Which standing facts and decisions were promoted in the last memory cycle? | standing facts promoted identity positioning operating principles memory cycle supersedes | 2 → 1 | 1 → 1 | none |
+| T5 | typed | Which rooms does Aether list, and how do they differ? | Aether Domains listings main room king room bright room ensuite Jack-and-Jill ADR | 17 → 18 | 3 → 2 | corpus primary lost |
+| M1 | temporal | What was he working through in the last week of March 2026? | March arc liberation over acquisition stillness discomfort breath retention insights | 2 → 2 | 1 → 1 | none |
+| M2 | temporal | What did the Grok birthday conversation say on 2026-03-02? | grok voice conversation birthday March 2 2026 share | 2 → 2 | 2 → 2 | none |
+| M3 | temporal | What was the breath-retention benchmark in March 2026? | breath retention 90 seconds TRE breathwork CO2 alarm BOLT somatic experiment | 1 → 1 | 1 → 1 | none |
+| M4 | temporal | What was true about the Aether pricing floors before July 2026? | pricelabs floor base price two-floor structure blended ADR manual lowering | 12 → 12 | 1 → 2 | none |
+| M5 | temporal | What did the family office runway show on 2026-11-09? | family office loop runway 13 days opportunity criteria scouting | 1 → 3 | 1 → 2 | none |
+| R1 | relational | What connects the voice journal to the software factory? | voice journal Inner Works wait for the software factory be-genuai H-020 blocker | 1 → 1 | 1 → 1 | none |
+| R2 | relational | What connects the inner-work loop to the digital creator model? | inner-work loop product digital creator model voice journal main product pipeline anchors | 1 → 2 | 2 → 2 | none |
+| R3 | relational | What connects the AI-OS maturity ladder to his journals? | AI-OS operating maturity level 4 ladder roadmap control loop journal | 1 → 1 | 1 → 1 | primary lost |
+| R4 | relational | What produced the price-at-worth posture, and what does it connect to? | price at worth pricing posture underpricing refunds feedback origin 2026-08-12 | **1 → 6** | 1 → 1 | **owner reach lost** |
+| R5 | relational | What does the Q4 plan depend on for the trading advance? | Q4 plan O2 trading v3 readiness paper test advancement 45 days net-of-cost | 1 → 1 | 1 → 1 | none |
+
+The `as-of` dates are fixed per row: M1 and M3 read 2026-03-31, M2 2026-03-05, M4
+2026-07-02, M5 2026-11-10, the relational rows 2026-12-01.
+
+### The bank, by class
+
+| class | owner off | owner on | corpus off | corpus on |
+|---|---|---|---|---|
+| entity | 0 / 5 | 0 / 5 | 4 / 5 | 4 / 5 |
+| typed | 2 / 5 | 2 / 5 | 4 / 5 | 4 / 5 |
+| temporal | 4 / 5 | 4 / 5 | 5 / 5 | 5 / 5 |
+| relational | 5 / 5 | 4 / 5 | 5 / 5 | 5 / 5 |
+| **all** | **11 / 20** | **10 / 20** | **18 / 20** | **18 / 20** |
+
+Primary target in the top 3, all rows: 11 → 10 owner, 18 → 17 corpus. The
+superseded check holds at 20 / 20 in every cell.
+
+### The grid, bank 2
+
+Sixteen cells, both phrasings, plus off. **No cell gains a single row.** The best
+cells reproduce the baseline and still lose one primary row (T5). Every cell with a
+positive weight loses R4's reach or T5's primary, and the k = 3 cells lose both.
+
+### Why it fails: the hub outranks its neighbours
+
+R4 is the case that names the mechanism. Its answer, `price-at-worth`, is already
+rank 1. It is also the hub: it declares `about` edges to the concepts it descends
+from. Undirected expansion reads that edge backwards and boosts the neighbours by
+up to 25%, so the answer drops to rank 6 while the documents it points at take the
+top. A document that declares many edges cannot benefit from them, because it is
+never its own neighbour.
+
+The same shape repeats where a bank row is answered by a hub: T5's primary room
+falls behind its sibling room (3 → 4, corpus), M4's `pricelabs` falls behind
+`main-room` (1 → 2), and M5's journal falls behind its neighbours (1 → 3). The
+rank *improvements* are real but never cross the line: E1's person page 23 → 6,
+T3's criteria page 11 → 6 (corpus), T4 2 → 1. A one-hop, one-edge factor reaches
+the neighbourhood and stops short of the answer, because the seeds themselves are
+boosted and stay ahead.
+
+### Trajectory verdict
+
+Bank 1: one reach gain, one primary gain, nothing lost. Bank 2: zero reach gains in
+sixteen cells, one reach loss and one primary loss at the pre-registered cell.
+
+**Two moved rows, both losses. The trajectory fails.** The ontology-lite core
+ships; the scorer tie-in does not.
