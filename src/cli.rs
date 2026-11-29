@@ -80,6 +80,25 @@ pub enum Command {
         json: bool,
     },
 
+    /// Report the declared relations that touch one document (§8.9)
+    Graph {
+        /// The corpus path of the document whose relations to report
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+
+        /// Keep only this verb; repeat for several
+        #[arg(long = "rel", value_name = "VERB")]
+        rel: Vec<String>,
+
+        /// Keep edges that began on or before this date: YYYY-MM-DD, YYYY-MM or YYYY
+        #[arg(long, value_name = "DATE")]
+        as_of: Option<String>,
+
+        /// Emit one JSON object on stdout instead of the table
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Report each document's id, the rung behind it, and its match keys
     Ids {
         /// Restrict the report to these corpus paths

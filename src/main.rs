@@ -22,8 +22,8 @@ use janus_mem::index::embed::{self, Embedder, ModelDirs, Resolved};
 use janus_mem::link::Corpora;
 use janus_mem::search::federate;
 use janus_mem::{
-    chunk, doctor, ids, index, lineage, mcp, moves, read, rpc, scan, search, status, suggest,
-    vault, workspace,
+    chunk, doctor, graph_cmd, ids, index, lineage, mcp, moves, read, rpc, scan, search, status,
+    suggest, vault, workspace,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -193,6 +193,32 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
                 doctor::Options { json },
                 found.as_ref(),
             );
+        }
+
+        // Declared relations are a read like `ids`: one walk, one ladder, and
+        // the recorded alias table when a generation exists (§8.9).
+        Command::Graph {
+            path,
+            rel,
+            as_of,
+            json,
+        } => {
+            let root = vault::resolve_corpus(cli.vault)?;
+            tracing::info!(vault = %root.display(), "corpus resolved");
+
+            let config = Config::load(&root)?;
+            let as_of = as_of.as_deref().map(search::parse_as_of).transpose()?;
+            graph_cmd::run(
+                &root,
+                &config,
+                &SystemClock,
+                graph_cmd::Options {
+                    path,
+                    rels: rel,
+                    as_of,
+                    json,
+                },
+            )
         }
 
         // Identity is a read like `scan`: it answers from the last published
@@ -1022,6 +1048,7 @@ fn command_name(command: &Command) -> &'static str {
         Command::Moves { .. } => "moves",
         Command::SuggestLinks { .. } => "suggest-links",
         Command::Lineage { .. } => "lineage",
+        Command::Graph { .. } => "graph",
         Command::Chunks { .. } => "chunks",
         _ => "command",
     }
