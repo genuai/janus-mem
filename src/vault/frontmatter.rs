@@ -234,7 +234,17 @@ fn parse_into(yaml: &str, config: &Config, notes: &mut Vec<DocNote>) -> Frontmat
         return Frontmatter::default();
     };
 
-    from_mapping(mapping, config)
+    let mut frontmatter = from_mapping(mapping, config, notes);
+    // A stored `since` (§8.9): an explicit value wins, else the declaring
+    // document's valid-time start, else its authored date. Resolved once, at
+    // scan time, so `--as-of` is a filter and not a second derivation.
+    let fallback = frontmatter.effective_from.or(frontmatter.date);
+    for edge in &mut frontmatter.edges {
+        if edge.since.is_none() {
+            edge.since = fallback;
+        }
+    }
+    frontmatter
 }
 
 /// Builds the typed view from a YAML mapping through the config's alias lists.
@@ -242,9 +252,32 @@ fn parse_into(yaml: &str, config: &Config, notes: &mut Vec<DocNote>) -> Frontmat
 /// Aliases are read in configured order with the first match winning, which is
 /// what makes `date`/`created`/`decided` resolve predictably instead of by map
 /// iteration order.
-fn from_mapping(mapping: &Mapping, config: &Config) -> Frontmatter {
+fn from_mapping(mapping: &Mapping, config: &Config, notes: &mut Vec<DocNote>) -> Frontmatter {
     let supersedes = string_list(mapping, config, Field::Supersedes);
     let superseded_by = string_list(mapping, config, Field::SupersededBy);
+
+    // The `edges:` block (§8.9). A refused row earns a note and never fails the
+    // read: the union of tolerated irregularities is a warning, not an error.
+    let registry = crate::relations::Registry::from_pairs(&config.relations);
+    let (edges, problems) = crate::relations::read_mapping(mapping, &registry);
+    for problem in problems {
+        notes.push(match problem.code {
+            crate::relations::ProblemCode::UnknownRelation => DocNote::UnknownRelation {
+                verb: problem.verb,
+                to: problem.to,
+            },
+            crate::relations::ProblemCode::BadSince => DocNote::EdgeBadSince {
+                verb: problem.verb,
+                to: problem.to,
+            },
+            crate::relations::ProblemCode::MissingTarget => {
+                DocNote::EdgeMissingTarget { verb: problem.verb }
+            }
+            crate::relations::ProblemCode::SupersessionInEdges => {
+                DocNote::SupersessionInEdges { to: problem.to }
+            }
+        });
+    }
 
     Frontmatter {
         id: scalar_string(mapping, config, Field::Id),
@@ -265,6 +298,7 @@ fn from_mapping(mapping: &Mapping, config: &Config) -> Frontmatter {
         timeless: mapping.get_str("timeless").and_then(as_bool),
         scope: scalar_string(mapping, config, Field::Scope),
         shared_with: string_list(mapping, config, Field::SharedWith),
+        edges,
     }
 }
 

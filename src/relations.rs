@@ -1,22 +1,23 @@
-//! Trial-only: the closed relation registry and the `edges:` block.
+//! Declared relations: the closed verb registry and the `edges:` block.
 //!
-//! This module exists on the `graph-trial` branch only. It is the ontology-lite
-//! core the trial needs to demonstrate (G1 and G3 of the design note): a closed
-//! 8-verb vocabulary, a uniform `edges:` block, a stored `since`, and validation
-//! that reports instead of rewriting.
+//! One fact gets one key (§6.7, M7-59). Supersession keeps its two keys
+//! (`supersedes`, `superseded_by`); every other relation goes in one uniform
+//! `edges:` block. The vocabulary is closed: eight verbs, extended only by an
+//! alias in `[relations]` of `janus.toml`. An unknown verb keeps its text, earns
+//! a `doctor` note and never fails a read (§8.5).
 //!
-//! Nothing here touches the index. The trial harvest lives in a directory of
-//! `edges:` blocks and is read at query time, which is why the trial needs no
-//! `format_version` change.
+//! An edge carries a stored `since`: when the relation began in the world. It
+//! defaults to the declaring document's `effective_from`, so `--as-of` is a
+//! filter on a stored date and not a second derivation path.
 
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
-use oneyaml::{DuplicateKeys, Settings, Value};
+use oneyaml::{DuplicateKeys, Mapping, Settings, Value};
 
 use crate::vault::frontmatter::parse_date;
 
-/// The closed vocabulary. Config extension adds aliases; it never adds a verb
+/// The closed vocabulary. Config extension adds an alias; it never adds a verb
 /// silently, because an unknown verb must stay visible to `doctor`.
 pub const VERBS: [&str; 8] = [
     "about",
@@ -29,7 +30,14 @@ pub const VERBS: [&str; 8] = [
     "supersedes",
 ];
 
-/// Why one `edges:` row was rejected. The string is the doctor code.
+/// Whether a verb names a relation in time. The index records the answer so
+/// `--as-of` knows what to filter (design note §4).
+#[must_use]
+pub fn is_temporal(canonical: &str) -> bool {
+    matches!(canonical, "supersedes" | "refines")
+}
+
+/// Why one `edges:` row was rejected. The string is the `doctor` code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProblemCode {
     /// The verb is not in the registry.
@@ -56,13 +64,14 @@ impl ProblemCode {
 }
 
 /// One declared relation as the frontmatter wrote it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Declared {
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DeclaredEdge {
     /// The canonical verb.
     pub rel: String,
     /// The target text, unresolved.
     pub to: String,
-    /// When the relation began, in the world.
+    /// When the relation began, in the world. Resolved at scan time: an explicit
+    /// `since`, else the declaring document's `effective_from`, else its date.
     pub since: Option<NaiveDate>,
 }
 
@@ -85,33 +94,51 @@ pub struct Registry {
 
 impl Default for Registry {
     fn default() -> Self {
-        let mut aliases = BTreeMap::new();
-        for verb in VERBS {
-            aliases.insert(verb.to_owned(), verb.to_owned());
+        Self {
+            aliases: default_aliases(),
         }
-        for (alias, canon) in [
-            ("relates-to", "about"),
-            ("refers-to", "about"),
-            ("topic", "about"),
-            ("blocked-by", "blocks"),
-            ("references", "cites"),
-            ("sources", "cites"),
-            ("builds", "implements"),
-            ("extends", "refines"),
-            ("updates", "refines"),
-            ("depends_on", "depends-on"),
-            ("requires", "depends-on"),
-            ("produces", "produced"),
-            ("supersede", "supersedes"),
-        ] {
-            aliases.insert(alias.to_owned(), canon.to_owned());
-        }
-        Self { aliases }
     }
 }
 
+/// The shipped alias table: every canonical verb, plus the spellings the design
+/// note allows. `[relations]` in `janus.toml` merges over this.
+#[must_use]
+pub fn default_aliases() -> BTreeMap<String, String> {
+    let mut aliases = BTreeMap::new();
+    for verb in VERBS {
+        aliases.insert(verb.to_owned(), verb.to_owned());
+    }
+    for (alias, canon) in [
+        ("relates-to", "about"),
+        ("refers-to", "about"),
+        ("topic", "about"),
+        ("blocked-by", "blocks"),
+        ("references", "cites"),
+        ("sources", "cites"),
+        ("builds", "implements"),
+        ("extends", "refines"),
+        ("updates", "refines"),
+        ("depends_on", "depends-on"),
+        ("requires", "depends-on"),
+        ("produces", "produced"),
+        ("supersede", "supersedes"),
+    ] {
+        aliases.insert(alias.to_owned(), canon.to_owned());
+    }
+    aliases
+}
+
 impl Registry {
-    /// Adds or overrides one alias. Config extension goes through here.
+    /// Builds the registry from a resolved alias table (config merged over
+    /// [`default_aliases`]).
+    #[must_use]
+    pub fn from_pairs(aliases: &BTreeMap<String, String>) -> Self {
+        Self {
+            aliases: aliases.clone(),
+        }
+    }
+
+    /// Adds or overrides one alias.
     pub fn insert(&mut self, alias: &str, canonical: &str) {
         self.aliases
             .insert(alias.trim().to_owned(), canonical.trim().to_owned());
@@ -140,22 +167,32 @@ pub fn weight(canonical: &str) -> f64 {
     }
 }
 
-/// Reads one `edges:` block. Rows that cannot be used are returned as problems,
-/// never as errors: a read fails open (§8.5), and `doctor` reports.
+/// Reads the `edges:` rows of an already-parsed frontmatter mapping.
 #[must_use]
-pub fn read_block(yaml: &str, registry: &Registry) -> (Vec<Declared>, Vec<Problem>) {
-    let mut declared = Vec::new();
-    let mut problems = Vec::new();
+pub fn read_mapping(mapping: &Mapping, registry: &Registry) -> (Vec<DeclaredEdge>, Vec<Problem>) {
+    let Some(Value::Sequence(rows)) = mapping.get_str("edges") else {
+        return (Vec::new(), Vec::new());
+    };
+    read_rows(rows.as_slice(), registry)
+}
+
+/// Reads one `edges:` block from YAML text. Used by the trial harvest, which
+/// holds blocks outside the vault.
+#[must_use]
+pub fn read_block(yaml: &str, registry: &Registry) -> (Vec<DeclaredEdge>, Vec<Problem>) {
     let settings = Settings::new().duplicate_keys(DuplicateKeys::LastWins);
     let Ok((value, _)) = oneyaml::from_str_with_diagnostics::<Value>(yaml, &settings) else {
-        return (declared, problems);
+        return (Vec::new(), Vec::new());
     };
     let Some(mapping) = value.as_mapping() else {
-        return (declared, problems);
+        return (Vec::new(), Vec::new());
     };
-    let Some(Value::Sequence(rows)) = mapping.get_str("edges") else {
-        return (declared, problems);
-    };
+    read_mapping(mapping, registry)
+}
+
+fn read_rows(rows: &[Value], registry: &Registry) -> (Vec<DeclaredEdge>, Vec<Problem>) {
+    let mut declared = Vec::new();
+    let mut problems = Vec::new();
     for row in rows {
         let Some(row) = row.as_mapping() else {
             continue;
@@ -201,7 +238,7 @@ pub fn read_block(yaml: &str, registry: &Registry) -> (Vec<Declared>, Vec<Proble
                 }
             },
         };
-        declared.push(Declared {
+        declared.push(DeclaredEdge {
             rel: canonical.to_owned(),
             to: to.trim().to_owned(),
             since,
@@ -210,7 +247,7 @@ pub fn read_block(yaml: &str, registry: &Registry) -> (Vec<Declared>, Vec<Proble
     (declared, problems)
 }
 
-/// A YAML scalar as text: a string as written, a number as its decimal form.
+/// A YAML scalar as text: a string as written.
 fn as_string(value: &Value) -> Option<&str> {
     match value {
         Value::String(text) => Some(text),
@@ -245,6 +282,17 @@ mod tests {
     }
 
     #[test]
+    fn a_configured_alias_resolves() {
+        let mut aliases = default_aliases();
+        aliases.insert("informs".to_owned(), "about".to_owned());
+        let registry = Registry::from_pairs(&aliases);
+        let yaml = "edges:\n  - rel: informs\n    to: docs/x.md\n";
+        let (declared, problems) = read_block(yaml, &registry);
+        assert!(problems.is_empty());
+        assert_eq!(declared[0].rel, "about");
+    }
+
+    #[test]
     fn supersession_in_the_edges_block_is_refused() {
         let yaml = "edges:\n  - rel: supersedes\n    to: docs/x.md\n";
         let (declared, problems) = read_block(yaml, &registry());
@@ -268,5 +316,11 @@ mod tests {
         assert_eq!(declared.len(), 2);
         assert_eq!(declared[0].since, parse_date("2026-11-01"));
         assert_eq!(declared[1].since, None);
+    }
+
+    #[test]
+    fn only_two_verbs_are_temporal() {
+        let temporal: Vec<&str> = VERBS.into_iter().filter(|v| is_temporal(v)).collect();
+        assert_eq!(temporal, ["refines", "supersedes"]);
     }
 }

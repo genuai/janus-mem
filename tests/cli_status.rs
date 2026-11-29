@@ -216,9 +216,10 @@ fn case_9_4b_a_model_that_needs_the_feature_is_named_as_missing() {
 // ───────────────────────────── stdout discipline ───────────────────────────
 
 /// The modules allowed to write to stdout: each owns a command's renderer.
-const RENDERERS: [&str; 13] = [
+const RENDERERS: [&str; 14] = [
     "src/chunk/dump.rs",
     "src/doctor.rs",
+    "src/graph_cmd.rs",
     "src/ids.rs",
     "src/index/cmd.rs",
     "src/index/store.rs",

@@ -167,6 +167,10 @@ pub struct Frontmatter {
     /// Retrieval tags only; never part of identity (§6.12, D43).
     #[serde(default)]
     pub shared_with: Vec<String>,
+    /// Every non-supersession relation, in one uniform block (§8.9). The
+    /// supersession keys stay the only way to declare replacement.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<crate::relations::DeclaredEdge>,
 }
 
 /// Where a document's date came from (§6.3).
@@ -422,6 +426,31 @@ pub enum DocNote {
     /// The document produced more than `u16::MAX` chunks, so chunk ordinals
     /// saturate. Ordering stays stable; the last chunks share an ordinal.
     TooManyChunks,
+    /// An `edges:` row named a verb the registry does not hold (§8.9 rule 2).
+    UnknownRelation {
+        /// The verb as written.
+        verb: String,
+        /// The target as written.
+        to: String,
+    },
+    /// An `edges:` row carried a `since` that is not a date (§8.9 rule 5).
+    EdgeBadSince {
+        /// The verb as written.
+        verb: String,
+        /// The target as written.
+        to: String,
+    },
+    /// An `edges:` row named no target (§8.9 rule 1).
+    EdgeMissingTarget {
+        /// The verb as written.
+        verb: String,
+    },
+    /// An `edges:` row tried to declare supersession a second way (§8.9 rule 5,
+    /// M7-59).
+    SupersessionInEdges {
+        /// The target as written.
+        to: String,
+    },
 }
 
 impl DocNote {
@@ -444,6 +473,10 @@ impl DocNote {
             Self::OversizedBlock { .. } => "oversized_block",
             Self::BodyTooLarge => "body_too_large",
             Self::TooManyChunks => "too_many_chunks",
+            Self::UnknownRelation { .. } => "unknown_relation",
+            Self::EdgeBadSince { .. } => "edge_bad_since",
+            Self::EdgeMissingTarget { .. } => "edge_missing_target",
+            Self::SupersessionInEdges { .. } => "supersession_in_edges",
         }
     }
 
@@ -492,6 +525,18 @@ impl DocNote {
             Self::TooManyChunks => {
                 "more than 65535 chunks; ordinals saturate at the maximum".to_owned()
             }
+            Self::UnknownRelation { verb, to } => format!(
+                "unknown relation `{verb}` on `{to}`; it keeps its name and changes no score"
+            ),
+            Self::EdgeBadSince { verb, to } => {
+                format!("`since` on the `{verb}` edge to `{to}` is not a date; the edge has none")
+            }
+            Self::EdgeMissingTarget { verb } => {
+                format!("the `{verb}` edge names no target; it was ignored")
+            }
+            Self::SupersessionInEdges { to } => format!(
+                "`{to}` declares supersession in `edges:`; use `supersedes:` or `superseded_by:`"
+            ),
         }
     }
 }
