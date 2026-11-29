@@ -223,3 +223,61 @@ sixteen cells, one reach loss and one primary loss at the pre-registered cell.
 
 **Two moved rows, both losses. The trajectory fails.** The ontology-lite core
 ships; the scorer tie-in does not.
+
+## 11. The owner-set six, and the frozen 26-row run
+
+The owner specified six questions in his own words. They ride first, verbatim. The
+full bank is 26 rows: his six (O1–O6) plus the designed twenty, frozen before this
+run, and **all 26 rows were re-run**, because six new rows add neighbours and
+therefore edges. Comparing a 20-row run against a 26-row run would mix two corpora
+of evidence.
+
+The questions, the answers and the files each answer rests on are held outside this
+repository, with the owner. This record carries ids, classes and counts only.
+
+One measurement-hygiene fix came first: a product note that describes this tool was
+indexed as corpus content and outranked a real answer for a B2B question. The
+reference vault's config now excludes its own product-notes folder (one glob,
+reversible). The corpus at measurement time: 2 834 documents, `format_version` 8,
+lexical build.
+
+### The owner-set six: outcome by id
+
+| qid | reach, owner off → on | reach, corpus off → on | primary in top 3, corpus |
+|---|---|---|---|
+| O1 | none → 16 | 7 → 4 | no |
+| O2 | 11 → 11 | 1 → 1 | yes |
+| O3 | 22 → 23 | 3 → 3 | gained (4 → 3) |
+| O4 | none | 2 → 2 | yes |
+| O5 | 5 → 5 | 1 → 1 | yes |
+| O6 | none | 2 → 3 | yes |
+
+All six have evidence; none is a no-evidence case. In the owner's words **none of the
+six reaches the top 3, before or after expansion**: the answering document is found
+(O1 at rank 16, O5 at 5) and the questions use words the files do not ("bodyworker"
+for a page titled by name; "regulate" for a routine page). In the corpus words, five
+of six reach and the sixth reads rank 4. The gap between those columns is the
+vocabulary wall, measured on the owner's own questions.
+
+### The frozen 26-row result
+
+| measure | owner off | owner on | corpus off | corpus on |
+|---|---|---|---|---|
+| all 26, reach | 11 / 26 | 10 / 26 | 23 / 26 | 23 / 26 |
+| all 26, primary in top 3 | 11 / 26 | 10 / 26 | 22 / 26 | 22 / 26 |
+| owner-set six, reach | 0 / 6 | 0 / 6 | 5 / 6 | 5 / 6 |
+| owner-set six, primary | 0 / 6 | 0 / 6 | 4 / 6 | 5 / 6 |
+| designed twenty, reach | 11 / 20 | 10 / 20 | 18 / 20 | 18 / 20 |
+| superseded check | 26 / 26 | 26 / 26 | 26 / 26 | 26 / 26 |
+
+Rows whose verdict changed at the pre-registered cell: **R4** (owner reach and
+primary 1 → 6, lost), **T5** (corpus primary 3 → 4, lost), **O3** (owner-set corpus
+primary 4 → 3, gained). On the designed twenty that is **two moved rows, both
+losses**; the owner-set adds one primary gain, which the trajectory count excludes by
+pre-registration.
+
+### Trajectory verdict, final
+
+**Two moved rows on the designed set, both losses; zero reach gains among the
+owner's six. The trajectory fails: the ontology-lite core ships, the scorer tie-in
+does not.**
