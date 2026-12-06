@@ -59,7 +59,12 @@ fn patch(keys: &[(&str, Option<&str>)]) -> Patch {
         path: PathBuf::from("notes/test.md"),
         keys: keys
             .iter()
-            .map(|(key, value)| ((*key).to_owned(), value.map(str::to_owned)))
+            .map(|(key, value)| {
+                (
+                    (*key).to_owned(),
+                    write::PatchValue::from(value.map(str::to_owned)),
+                )
+            })
             .collect(),
         expected_hash: None,
         create_frontmatter: false,
@@ -1109,7 +1114,7 @@ fn case_1_12c_key_outside_the_pattern_is_refused() {
 fn patch_with_key(key: &str) -> Patch {
     Patch {
         path: PathBuf::from("notes/test.md"),
-        keys: vec![(key.to_owned(), Some("x".to_owned()))],
+        keys: vec![(key.to_owned(), write::PatchValue::from("x"))],
         expected_hash: None,
         create_frontmatter: false,
         dry_run: false,

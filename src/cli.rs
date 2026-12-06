@@ -80,6 +80,25 @@ pub enum Command {
         json: bool,
     },
 
+    /// Report the declared relations that touch one document (§8.9)
+    Graph {
+        /// The corpus path of the document whose relations to report
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+
+        /// Keep only this verb; repeat for several
+        #[arg(long = "rel", value_name = "VERB")]
+        rel: Vec<String>,
+
+        /// Keep edges that began on or before this date: YYYY-MM-DD, YYYY-MM or YYYY
+        #[arg(long, value_name = "DATE")]
+        as_of: Option<String>,
+
+        /// Emit one JSON object on stdout instead of the table
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Report each document's id, the rung behind it, and its match keys
     Ids {
         /// Restrict the report to these corpus paths
@@ -177,8 +196,13 @@ pub enum Command {
         expect_hash: String,
 
         /// A key to write: `--key k=v`, or `--key k` to write `null`
-        #[arg(long, value_name = "K[=V]", required = true)]
+        #[arg(long, value_name = "K[=V]", required_unless_present = "key_flow")]
         key: Vec<String>,
+
+        /// A key whose value is a list: `--key-flow k=a,b` writes `[a, b]`.
+        /// Repeat for each key. An empty value writes `[]`.
+        #[arg(long, value_name = "K=V,V")]
+        key_flow: Vec<String>,
 
         /// Insert a frontmatter block when the document has none
         #[arg(long)]

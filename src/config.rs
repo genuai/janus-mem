@@ -248,6 +248,10 @@ pub struct Config {
     pub freshness: FreshnessConfig,
     /// Write policy, enforced by the writer (the 2026-11-21 decision).
     pub write: WriteConfig,
+    /// Relation alias → canonical verb, merged over the shipped eight
+    /// (`relations::default_aliases`). The vocabulary is closed: an alias may
+    /// add a spelling, never a verb (§8.9).
+    pub relations: BTreeMap<String, String>,
     /// Everything odd but survivable about the file itself.
     pub warnings: Vec<ConfigWarning>,
     /// Frontmatter key aliases, indexed by [`Field`].
@@ -567,6 +571,19 @@ impl Config {
 
         let aliases = Aliases::resolve(&raw.frontmatter);
 
+        let mut relations = crate::relations::default_aliases();
+        for (alias, canonical) in raw.relations {
+            let canonical = canonical.trim().to_ascii_lowercase();
+            if !crate::relations::VERBS.contains(&canonical.as_str()) {
+                warnings.push(ConfigWarning::UnknownRelationVerb {
+                    alias: alias.clone(),
+                    canonical,
+                });
+                continue;
+            }
+            relations.insert(alias.trim().to_ascii_lowercase(), canonical);
+        }
+
         let defaults = Defaults {
             type_name: raw
                 .defaults
@@ -745,6 +762,7 @@ impl Config {
             },
             freshness,
             write,
+            relations,
             links: LinksConfig {
                 allow_disjoint_supersession: raw.links.allow_disjoint_supersession.unwrap_or(false),
             },
@@ -1245,6 +1263,13 @@ pub enum ConfigWarning {
         /// The compiler's complaint.
         message: String,
     },
+    /// `[relations]` named a canonical verb that is not in the closed eight.
+    UnknownRelationVerb {
+        /// The alias the file declared.
+        alias: String,
+        /// The verb the alias pointed at.
+        canonical: String,
+    },
     /// `corpus_id` was empty or contained characters that break qualified
     /// cross-corpus links (`corpus:path`, §6.11).
     InvalidCorpusId {
@@ -1353,6 +1378,10 @@ impl fmt::Display for ConfigWarning {
             Self::InvalidGlob { pattern, message } => {
                 write!(f, "invalid glob `{pattern}`: {message}")
             }
+            Self::UnknownRelationVerb { alias, canonical } => write!(
+                f,
+                "`relations.{alias}` points at `{canonical}`, which is not one of the eight verbs; it was ignored"
+            ),
             Self::InvalidCorpusId { value } => write!(
                 f,
                 "corpus_id `{value}` should be non-empty and contain no ':' and no whitespace"
@@ -1450,6 +1479,7 @@ struct RawConfig {
     mcp: RawMcp,
     freshness: RawFreshness,
     write: RawWrite,
+    relations: BTreeMap<String, String>,
 }
 
 /// `[frontmatter]`. `None` means "not specified, use the default list"; `Some`

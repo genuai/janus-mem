@@ -22,8 +22,8 @@ use janus_mem::index::embed::{self, Embedder, ModelDirs, Resolved};
 use janus_mem::link::Corpora;
 use janus_mem::search::federate;
 use janus_mem::{
-    chunk, doctor, ids, index, lineage, mcp, moves, read, rpc, scan, search, status, suggest,
-    vault, workspace,
+    chunk, doctor, graph_cmd, ids, index, lineage, mcp, moves, read, rpc, scan, search, status,
+    suggest, vault, workspace,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -195,6 +195,32 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
             );
         }
 
+        // Declared relations are a read like `ids`: one walk, one ladder, and
+        // the recorded alias table when a generation exists (§8.9).
+        Command::Graph {
+            path,
+            rel,
+            as_of,
+            json,
+        } => {
+            let root = vault::resolve_corpus(cli.vault)?;
+            tracing::info!(vault = %root.display(), "corpus resolved");
+
+            let config = Config::load(&root)?;
+            let as_of = as_of.as_deref().map(search::parse_as_of).transpose()?;
+            graph_cmd::run(
+                &root,
+                &config,
+                &SystemClock,
+                graph_cmd::Options {
+                    path,
+                    rels: rel,
+                    as_of,
+                    json,
+                },
+            )
+        }
+
         // Identity is a read like `scan`: it answers from the last published
         // generation and never builds one (M5 §3.1).
         Command::Ids { paths, json } => {
@@ -313,6 +339,7 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
             path,
             expect_hash,
             key,
+            key_flow,
             create_frontmatter,
             dry_run,
             json,
@@ -325,7 +352,7 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
             )?;
             let params = serde_json::json!({
                 "path": path.to_string_lossy(),
-                "patch": patch(&key)?,
+                "patch": patch(&key, &key_flow)?,
                 "expected_hash": expect_hash,
                 "create_frontmatter": create_frontmatter,
                 "dry_run": dry_run,
@@ -1022,6 +1049,7 @@ fn command_name(command: &Command) -> &'static str {
         Command::Moves { .. } => "moves",
         Command::SuggestLinks { .. } => "suggest-links",
         Command::Lineage { .. } => "lineage",
+        Command::Graph { .. } => "graph",
         Command::Chunks { .. } => "chunks",
         _ => "command",
     }
@@ -1053,10 +1081,14 @@ fn print_config_warnings(fleet: &Fleet) {
 ///
 /// # Errors
 ///
-/// [`JanusError::Usage`] when one key is named twice. A JSON object cannot hold
-/// it twice, so the writer's own duplicate check cannot see this request; the
-/// repetition is a usage error wherever it is spelled (case 1.16).
-fn patch(keys: &[String]) -> Result<serde_json::Map<String, serde_json::Value>, JanusError> {
+/// [`JanusError::Usage`] when one key is named twice, by either flag. A JSON
+/// object cannot hold a key twice, so the writer's own duplicate check cannot
+/// see this request; the repetition is a usage error wherever it is spelled
+/// (case 1.16).
+fn patch(
+    keys: &[String],
+    key_flow: &[String],
+) -> Result<serde_json::Map<String, serde_json::Value>, JanusError> {
     let mut patch: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     for pair in keys {
         let (key, value) = match pair.split_once('=') {
@@ -1070,20 +1102,39 @@ fn patch(keys: &[String]) -> Result<serde_json::Map<String, serde_json::Value>, 
         }
         patch.insert(key.to_owned(), value);
     }
+    for pair in key_flow {
+        let (key, value) = pair.split_once('=').ok_or_else(|| JanusError::Usage {
+            message: format!("--key-flow needs `k=v,v`; got `{pair}`"),
+        })?;
+        if patch.contains_key(key) {
+            return Err(JanusError::Usage {
+                message: format!("the patch names `{key}` twice"),
+            });
+        }
+        // One key per comma. A quoted item is the caller's to write with
+        // --key, which quotes for them; a flow list holds plain scalars.
+        let items: Vec<serde_json::Value> = value
+            .split(',')
+            .map(|item| serde_json::Value::String(item.trim().to_owned()))
+            .collect();
+        patch.insert(key.to_owned(), serde_json::Value::Array(items));
+    }
     Ok(patch)
 }
 
 /// The frontmatter file as the object one write request carries.
 ///
-/// The file is one YAML mapping. A value must be a string or `null`, because the
-/// writer has only those two shapes: a number, a bool, a sequence or a mapping
-/// would need a serializer, and the block is written one `key: value` line at a
-/// time (M7-5). A caller that wants a number as text quotes it.
+/// The file is one YAML mapping. A value is a string, `null`, or a flow
+/// sequence of strings. Those are the three shapes the writer stores: the block
+/// is written one `key: value` line at a time (M7-5), so a number, a bool, a
+/// block sequence or a mapping has no line to be written on. A caller that
+/// wants a number as text quotes it.
 ///
 /// # Errors
 ///
-/// [`JanusError::Usage`] when the file is not one mapping, a key is not a string,
-/// or a value is not a string or null.
+/// [`JanusError::Usage`] when the file is not one mapping, a key is not a
+/// string, a value is not one of the three shapes, or a sequence holds a value
+/// that is not a string.
 fn frontmatter_object(
     path: &Path,
 ) -> Result<serde_json::Map<String, serde_json::Value>, JanusError> {
@@ -1110,10 +1161,26 @@ fn frontmatter_object(
         let value = match value {
             oneyaml::Value::Null => serde_json::Value::Null,
             oneyaml::Value::String(text) => serde_json::Value::String(text.clone()),
+            oneyaml::Value::Sequence(items) => {
+                let mut out_items = Vec::with_capacity(items.len());
+                for item in items.as_slice() {
+                    let Some(text) = item.as_str() else {
+                        return Err(JanusError::Usage {
+                            message: format!(
+                                "{}: every item of `{key}` must be a string",
+                                path.display()
+                            ),
+                        });
+                    };
+                    out_items.push(serde_json::Value::String(text.to_owned()));
+                }
+                serde_json::Value::Array(out_items)
+            }
             _ => {
                 return Err(JanusError::Usage {
                     message: format!(
-                        "{}: `{key}` must be a string or null; quote the value to write it as text",
+                        "{}: `{key}` must be a string, null or a list of strings; \
+                         quote the value to write it as text",
                         path.display()
                     ),
                 });

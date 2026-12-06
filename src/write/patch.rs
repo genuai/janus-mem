@@ -19,7 +19,7 @@ use crate::vault::frontmatter::parse_date;
 use super::guard;
 use super::scan::{self, Scan, ValueShape};
 use super::validate;
-use super::value::render_value;
+use super::value::{PatchValue, render_patch_value};
 
 /// One request to change frontmatter keys.
 ///
@@ -30,8 +30,8 @@ use super::value::render_value;
 pub struct Patch {
     /// The document's path, for the caller's diagnostics.
     pub path: PathBuf,
-    /// The keys to write. `None` writes `null`. Sorted before use.
-    pub keys: Vec<(String, Option<String>)>,
+    /// The keys to write. Sorted before use.
+    pub keys: Vec<(String, PatchValue)>,
     /// The hash the caller saw on a read. Not checked in this phase.
     pub expected_hash: Option<String>,
     /// Insert a block when the document has none. The body is untouched.
@@ -77,7 +77,7 @@ pub fn plan(text: &str, config: &Config, patch: &Patch) -> Result<Plan, PatchErr
         return Err(PatchError::EmptyRequest);
     }
 
-    let mut keys: Vec<&(String, Option<String>)> = patch.keys.iter().collect();
+    let mut keys: Vec<&(String, PatchValue)> = patch.keys.iter().collect();
     keys.sort_by(|left, right| left.0.cmp(&right.0));
     for pair in keys.windows(2) {
         if pair[0].0 == pair[1].0 {
@@ -98,7 +98,23 @@ pub fn plan(text: &str, config: &Config, patch: &Patch) -> Result<Plan, PatchErr
         // The request's own shape first, then the document's. A value the reader
         // cannot interpret is refused before any byte is planned, so no writer
         // can store one (M7b-7).
-        validate::validate(config, key, value.as_deref())?;
+        //
+        // A flow sequence is refused on a key a reader reads as one scalar.
+        // `status` reads one string, and a list is not one, so storing it would
+        // put a claim in the file that no reader can act on. A key the reader
+        // reads as a list, `tags` for one, takes the list as it is written.
+        if value.is_flow()
+            && config
+                .field_of(key)
+                .is_some_and(|field| !validate::reads_as_list(field))
+        {
+            return Err(PatchError::InvalidValue {
+                key: key.clone(),
+                value: super::value::render_patch_value(value),
+                accepted: validate::accepted_for(config, key),
+            });
+        }
+        validate::validate(config, key, value.as_scalar())?;
     }
 
     let scan = scan::scan(text)?;
@@ -113,7 +129,7 @@ pub fn plan(text: &str, config: &Config, patch: &Patch) -> Result<Plan, PatchErr
     let mut appended_keys: Vec<String> = Vec::new();
 
     for (key, value) in keys {
-        let rendered = render_value(value.as_deref());
+        let rendered = render_patch_value(value);
         match scan.keys.iter().find(|span| span.key == *key) {
             Some(span) => {
                 if let ValueShape::Unsupported(reason) = span.shape {

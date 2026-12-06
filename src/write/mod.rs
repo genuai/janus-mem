@@ -70,7 +70,7 @@ pub use scan::reason;
 pub use scan::{KeySpan, Scan, ValueShape, ValueSpan, is_patch_key, scan};
 pub use supersede::commit_pair;
 pub use validate::{ACCEPTED_DATE, ACCEPTED_STATUS, validate};
-pub use value::render_value;
+pub use value::{PatchValue, render_patch_value, render_value};
 
 use thiserror::Error;
 

@@ -406,8 +406,9 @@ fn schema(tool: Tool) -> Value {
                 },
                 "patch": {
                     "type": "object",
-                    "description": "Keys to write, mapped to a string or null. A value \
-                                    that is not a string or null is a usage failure."
+                    "description": "Keys to write, mapped to a string, null, or a list of \
+                                    strings. A list is written as a flow sequence, `tags: [db, rust]`. \
+                                    A value of any other shape is a usage failure."
                 },
                 "expected_hash": {
                     "type": "string",
@@ -436,7 +437,8 @@ fn schema(tool: Tool) -> Value {
                 },
                 "frontmatter": {
                     "type": "object",
-                    "description": "Keys to write, mapped to a string or null. The block \
+                    "description": "Keys to write, mapped to a string, null, or a list of \
+                                    strings. A list is written as a flow sequence. The block \
                                     is written one key per line."
                 },
                 "body": {

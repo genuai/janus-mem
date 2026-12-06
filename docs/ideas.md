@@ -515,3 +515,46 @@ outside this repository.
 A v2 milestone plan, a `format_version` bump with its rebuild path in the
 config docs, a scoring change behind the trial bars above, and SPEC sections
 beside §3.3, §7.2 and §8.3.
+
+---
+
+## I-9 — `--reformat-key`: reflow one key's value in place
+
+**Status:** parked (2026-12-06). SPEC §7.3 names the flag; the writer does not
+have it.
+
+### Idea
+
+`update_frontmatter` splices a value's byte range and refuses every shape it
+cannot splice: a block sequence, a nested mapping, a multi-line scalar. SPEC
+§7.3 step 5 offers `--reformat-key` as the escape. It is not built.
+
+The flag would reflow one named key: rewrite that key's value into the shape the
+request asks for, and leave every other byte alone.
+
+```
+janus set <PATH> --expect-hash H --key tags=db,rust --reformat-key tags
+```
+
+### Shape it would have to keep
+
+- Opt-in, and a dry run by default. A reflow is a rewrite of bytes the caller
+  did not write, so it needs a name and a preview.
+- It reflows the target key's value byte range only. The four invariants of
+  SPEC §7.3 hold: bytes outside the patched spans are identical, the newline
+  style and BOM survive, a refused patch leaves the file byte-identical, and
+  the output re-parses.
+- The refusal message keeps pointing at it once it exists, so the error and the
+  escape are the same words.
+
+### Why parked
+
+The vault this ships against writes flow sequences, and the writer now stores
+them. Block sequences and nested mappings are the shapes left, and no caller in
+this corpus asks for one. Building the flag now would be a second writer for a
+shape nobody has.
+
+### Where it would land
+
+A writer milestone plan, one flag on `janus set`, the same flag on the
+`update_frontmatter` tool, and the SPEC §7.3 refusal text updated to name it.

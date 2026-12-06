@@ -23,6 +23,8 @@
 //! * [`freshness`] — the freshness control loop: the index is always current (R4).
 //! * [`doctor`] — `janus doctor`: one report of every visible problem (M5).
 //! * [`graph`] — the supersession graph at query time: closure, cycles, scopes.
+//! * [`graph_cmd`] — `janus graph`: the declared relations that touch one document.
+//! * [`relations`] — the closed relation registry and the `edges:` block.
 //! * [`id`] — `DocId`, `Blake3Hash`, `ChunkId` newtypes.
 //! * [`ids`] — `janus ids`: the identity and match keys of each document (M5).
 //! * [`index`] — the in-memory lexical index and BM25 (M3).
@@ -70,6 +72,7 @@ pub mod engine;
 pub mod error;
 pub mod freshness;
 pub mod graph;
+pub mod graph_cmd;
 pub mod id;
 pub mod ids;
 pub mod index;
@@ -80,6 +83,7 @@ pub mod metadata;
 pub mod moves;
 pub mod progress;
 pub mod read;
+pub mod relations;
 pub mod rpc;
 pub mod scan;
 pub mod score;

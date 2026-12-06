@@ -1138,7 +1138,8 @@ janus lineage <PATH|--topic QUERY> [--json]
 janus facts [--types T,..] [--tags T,..] [--query Q] [--scope S]... [--corpus primary|all|<id>] [--workspace PATH] [--no-rebuild] [--no-embeddings] [--json]   # authoritative_facts
 janus read <PATH> [--corpus primary|<id>] [--workspace PATH] [--json]
 janus status [--workspace PATH] [--json]
-janus set <PATH> --expect-hash H --key status=superseded [--key k=v ...] [--dry-run] [--json]
+janus set <PATH> --expect-hash H --key status=superseded [--key k=v ...]
+            [--key-flow tags=db,rust ...] [--dry-run] [--json]
 janus write <PATH> --frontmatter f.yaml (--body -|f.md)
             [--create | --overwrite --expect-hash H] [--dry-run]
 janus supersede <OLD> <NEW> [--append-only] [--dry-run]
