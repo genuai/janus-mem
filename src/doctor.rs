@@ -237,6 +237,7 @@ impl Check {
 /// Every check that reads the walk.
 fn scan_checks(documents: &[Document], config: &Config) -> Vec<Check> {
     let mut checks = Vec::new();
+    checks.extend(edge_checks(documents));
     for document in documents {
         for note in &document.notes {
             // Duplicates are aggregated below, one row per shared key.
@@ -354,10 +355,71 @@ fn title_boost_check(documents: &[Document], config: &Config) -> Option<Check> {
 /// here is additive, because a code is public API (§9.5).
 fn note_severity(code: &str) -> Option<&'static str> {
     match code {
-        "unknown_type" | "invalid_scope" | "yaml_unparseable" | "no_closing_fence"
-        | "oversized_block" | "symlink_escape" => Some(WARNING),
+        "unknown_type"
+        | "invalid_scope"
+        | "yaml_unparseable"
+        | "no_closing_fence"
+        | "oversized_block"
+        | "symlink_escape"
+        | "unknown_relation"
+        | "edge_bad_since"
+        | "edge_missing_target"
+        | "supersession_in_edges" => Some(WARNING),
         _ => None,
     }
+}
+
+/// The two `edges:` rules a scan can decide without the index (§8.9 rules 1, 5).
+///
+/// A target resolves by exact path, declared id, or a unique title. A historical
+/// path is not visible here; `janus graph` resolves it through the index, so a
+/// row this reports may be an alias the build already knows (M5-24).
+fn edge_checks(documents: &[Document]) -> Vec<Check> {
+    let paths: BTreeSet<&str> = documents.iter().map(|d| d.rel_path.as_str()).collect();
+    let ids: BTreeSet<&str> = documents
+        .iter()
+        .filter_map(|d| d.frontmatter.id.as_deref())
+        .collect();
+    let mut titles: BTreeMap<&str, usize> = BTreeMap::new();
+    for document in documents {
+        *titles.entry(document.title.as_str()).or_default() += 1;
+    }
+    let mut checks = Vec::new();
+    for document in documents {
+        let own_date = document.effective_from.or(document.date);
+        for edge in &document.frontmatter.edges {
+            let resolved = paths.contains(edge.to.as_str())
+                || ids.contains(edge.to.as_str())
+                || titles.get(edge.to.as_str()) == Some(&1);
+            if !resolved {
+                checks.push(Check::new(
+                    "dangling_edge",
+                    WARNING,
+                    document.rel_path.clone(),
+                    edge.to.clone(),
+                    format!(
+                        "the `{}` edge to `{}` resolves to no document in this scan",
+                        edge.rel, edge.to
+                    ),
+                ));
+            }
+            if let (Some(since), Some(own)) = (edge.since, own_date)
+                && since < own
+            {
+                checks.push(Check::new(
+                    "edge_before_document",
+                    WARNING,
+                    document.rel_path.clone(),
+                    edge.to.clone(),
+                    format!(
+                        "the `{}` edge to `{}` begins {since}, before this document's date {own}",
+                        edge.rel, edge.to
+                    ),
+                ));
+            }
+        }
+    }
+    checks
 }
 
 /// One error per identity key that more than one document carries.

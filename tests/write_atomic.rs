@@ -23,7 +23,8 @@ use janus_mem::error::JanusError;
 use janus_mem::id::Blake3Hash;
 use janus_mem::index::store::{LOCK_FILE, LOCK_TIMEOUT, Lock};
 use janus_mem::write::{
-    self, CommitError, CommitOptions, Committed, Hooks, Mode, NoHooks, Patch, Plan, commit,
+    self, CommitError, CommitOptions, Committed, Hooks, Mode, NoHooks, Patch, PatchValue, Plan,
+    commit,
 };
 use serde_json::json;
 
@@ -123,7 +124,7 @@ impl Fixture {
 fn plan_from(text: &str, config: &Config, value: &str) -> Plan {
     let patch = Patch {
         path: PathBuf::from(DOC),
-        keys: vec![("status".to_owned(), Some(value.to_owned()))],
+        keys: vec![("status".to_owned(), PatchValue::from(value))],
         expected_hash: None,
         create_frontmatter: false,
         dry_run: false,

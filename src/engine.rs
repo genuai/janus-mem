@@ -372,7 +372,7 @@ impl Engine {
         let dry_run = params.dry_run.unwrap_or(false);
         let patch = Patch {
             path: named.clone(),
-            keys: vec![("supersedes".to_owned(), Some(qualified))],
+            keys: vec![("supersedes".to_owned(), write::PatchValue::from(qualified))],
             expected_hash: params.expected_hash.clone(),
             create_frontmatter: true,
             dry_run,
@@ -400,7 +400,7 @@ impl Engine {
             .unwrap_or_else(|| source.rel_path.clone());
         self.write_document(&WriteParams {
             path: given,
-            frontmatter: write::adopted(source),
+            frontmatter: adopted_dto(write::adopted(source)),
             body: source.body.clone(),
             mode: WriteMode::Create,
             expected_hash: None,
@@ -532,9 +532,14 @@ impl Engine {
     ) -> Result<Receipt, JanusError> {
         let found = write::document_target(&self.root, named)
             .map_err(|error| commit_refusal(named, error))?;
-        let document =
-            write::plan_document(&self.config, named, &params.frontmatter, &params.body, None)
-                .map_err(|error| patch_refusal(named, error))?;
+        let document = write::plan_document(
+            &self.config,
+            named,
+            &dto_frontmatter(&params.frontmatter),
+            &params.body,
+            None,
+        )
+        .map_err(|error| patch_refusal(named, error))?;
         let receipt = document_receipt(&self.root, &found, &document, dry_run);
         // A preview of a request that cannot succeed is misleading, so an
         // existing path is refused in both modes (case 5.2).
@@ -574,7 +579,7 @@ impl Engine {
         let document = write::plan_document(
             &self.config,
             named,
-            &params.frontmatter,
+            &dto_frontmatter(&params.frontmatter),
             &params.body,
             Some(&bytes),
         )
@@ -652,8 +657,11 @@ impl Engine {
                 let patch = Patch {
                     path: old_named.clone(),
                     keys: vec![
-                        ("status".to_owned(), Some("superseded".to_owned())),
-                        ("superseded_by".to_owned(), Some(new_rel.clone())),
+                        ("status".to_owned(), write::PatchValue::from("superseded")),
+                        (
+                            "superseded_by".to_owned(),
+                            write::PatchValue::from(new_rel.as_str()),
+                        ),
                     ],
                     expected_hash: params.expected_hash.clone(),
                     create_frontmatter: false,
@@ -664,12 +672,15 @@ impl Engine {
             })
             .transpose()?;
 
-        let mut frontmatter: std::collections::BTreeMap<String, Option<String>> =
+        let mut frontmatter: std::collections::BTreeMap<String, write::PatchValue> =
             std::collections::BTreeMap::new();
         if let Some(title) = &params.new_title {
-            frontmatter.insert("title".to_owned(), Some(title.clone()));
+            frontmatter.insert("title".to_owned(), write::PatchValue::from(title.clone()));
         }
-        frontmatter.insert("supersedes".to_owned(), Some(old_rel.clone()));
+        frontmatter.insert(
+            "supersedes".to_owned(),
+            write::PatchValue::from(old_rel.as_str()),
+        );
         let new_document = write::plan_document(&self.config, &new_named, &frontmatter, "", None)
             .map_err(|error| patch_refusal(&new_named, error))?;
 
@@ -1615,6 +1626,25 @@ fn lineage_options(params: &LineageParams) -> lineage::Options {
     }
 }
 
+/// The wire frontmatter as the writer's map.
+fn dto_frontmatter(
+    frontmatter: &std::collections::BTreeMap<String, crate::api::dto::PatchValueDto>,
+) -> std::collections::BTreeMap<String, write::PatchValue> {
+    frontmatter
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone().into()))
+        .collect()
+}
+
+/// The adopted frontmatter as the wire type, so a promote keeps its values.
+fn adopted_dto(
+    frontmatter: std::collections::BTreeMap<String, Option<String>>,
+) -> std::collections::BTreeMap<String, crate::api::dto::PatchValueDto> {
+    frontmatter
+        .into_iter()
+        .map(|(key, value)| (key, crate::api::dto::PatchValueDto::Scalar(value)))
+        .collect()
+}
 #[cfg(test)]
 mod tests {
     use super::*;

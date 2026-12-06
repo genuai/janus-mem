@@ -27,7 +27,7 @@ use super::commit::{self, CommitError, CommitOptions, Committed};
 use super::guard;
 use super::scan::{self, Scan, ValueShape, is_patch_key};
 use super::validate;
-use super::value::render_value;
+use super::value::{PatchValue, render_patch_value};
 
 /// The whole file a request asks for, and the facts a receipt reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +86,7 @@ impl Document {
 pub fn plan(
     config: &Config,
     path: &Path,
-    frontmatter: &BTreeMap<String, Option<String>>,
+    frontmatter: &BTreeMap<String, PatchValue>,
     body: &str,
     existing: Option<&[u8]>,
 ) -> Result<Document, PatchError> {
@@ -94,7 +94,20 @@ pub fn plan(
         if !is_patch_key(key) {
             return Err(PatchError::KeyShape { key: key.clone() });
         }
-        validate::validate(config, key, value.as_deref())?;
+        // A flow sequence is refused on a key a reader reads as one scalar, and
+        // taken as it is written on a key the reader reads as a list.
+        if value.is_flow()
+            && config
+                .field_of(key)
+                .is_some_and(|field| !validate::reads_as_list(field))
+        {
+            return Err(PatchError::InvalidValue {
+                key: key.clone(),
+                value: render_patch_value(value),
+                accepted: validate::accepted_for(config, key),
+            });
+        }
+        validate::validate(config, key, value.as_scalar())?;
     }
     // The write policy: an overwrite of an existing document mutates it, and a
     // create under an append-only directory is the append the directory admits.
@@ -116,7 +129,7 @@ pub fn plan(
     let mut changed_keys = Vec::with_capacity(frontmatter.len());
     let mut appended_keys = Vec::new();
     for (key, value) in frontmatter {
-        let rendered = render_value(value.as_deref());
+        let rendered = render_patch_value(value);
         text.push_str(key);
         text.push_str(": ");
         text.push_str(&rendered);

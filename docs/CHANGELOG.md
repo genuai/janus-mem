@@ -3,9 +3,15 @@
 Every shipped batch gets a git tag and an entry here. A regression rolls back to
 the prior tag.
 
-## Unreleased
+## 0.4.3 - 2026-12-06
 
-Nothing yet.
+### Added
+
+- A flow sequence of scalars as a frontmatter write value. `update_frontmatter`
+  and `write_document` store `tags: [db, rust]`, splicing that one key's value
+  and leaving every other byte alone. `janus set` takes `--key-flow k=a,b`, and
+  `janus write --frontmatter` reads a list out of the YAML file. A key a reader
+  reads as one scalar, `status` for one, still refuses a list.
 
 ## 0.4.2 - 2026-11-23
 

@@ -530,8 +530,8 @@ fn dated_vault(title_boost: &str) -> tempfile::TempDir {
     }
     write(
         dir.path(),
-        "concepts/price-at-worth.md",
-        "---\ntitle: Price at worth\ntype: principle\n---\n\nprice at worth.\n",
+        "concepts/fair-price.md",
+        "---\ntitle: Fair price\ntype: principle\n---\n\nfair price.\n",
     );
     dir
 }

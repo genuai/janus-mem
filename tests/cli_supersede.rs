@@ -19,7 +19,7 @@ use common::{janus, write_document};
 use janus_mem::config::Config;
 #[cfg(unix)]
 use janus_mem::write::{
-    CommitError, CommitOptions, Hooks, Patch, commit_pair, plan, plan_document,
+    CommitError, CommitOptions, Hooks, Patch, PatchValue, commit_pair, plan, plan_document,
 };
 use serde_json::{Value, json};
 #[cfg(unix)]
@@ -373,10 +373,10 @@ fn case_6_8_a_failed_second_write_restores_the_old_file_and_mode() {
     let patch = Patch {
         path: old_path.clone(),
         keys: vec![
-            ("status".to_owned(), Some("superseded".to_owned())),
+            ("status".to_owned(), PatchValue::from("superseded")),
             (
                 "superseded_by".to_owned(),
-                Some("successor/new.md".to_owned()),
+                PatchValue::from("successor/new.md"),
             ),
         ],
         expected_hash: Some(blake3::hash(&original).to_hex().to_string()),
@@ -390,8 +390,8 @@ fn case_6_8_a_failed_second_write_restores_the_old_file_and_mode() {
         &patch,
     )
     .expect("plan");
-    let mut frontmatter: BTreeMap<String, Option<String>> = BTreeMap::new();
-    frontmatter.insert("supersedes".to_owned(), Some("notes/old.md".to_owned()));
+    let mut frontmatter: BTreeMap<String, PatchValue> = BTreeMap::new();
+    frontmatter.insert("supersedes".to_owned(), PatchValue::from("notes/old.md"));
     let new_document = plan_document(
         &config,
         Path::new("successor/new.md"),

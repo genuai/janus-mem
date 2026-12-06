@@ -17,6 +17,63 @@
 
 use oneyaml::Value;
 
+/// The value one frontmatter key carries in a write request (SPEC §7.3 step 5).
+///
+/// Three shapes, and nothing else. A block sequence, a nested mapping and a
+/// multi-line scalar are not request shapes: the writer refuses them at the
+/// boundary, so no caller can ask for one by accident.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PatchValue {
+    /// `null`, which is a value and not an absence (M7-6).
+    Null,
+    /// A scalar: bare when it reads back as the same string, else quoted.
+    Scalar(String),
+    /// A flow sequence of scalars, written `[a, b]`. Empty writes `[]`.
+    Flow(Vec<String>),
+}
+
+impl PatchValue {
+    /// The scalar bytes this value carries, or `None` for a null or a flow.
+    ///
+    /// A flow sequence has no scalar form, so a checked key can refuse it by
+    /// shape alone rather than by trying to read a list as a date.
+    #[must_use]
+    pub fn as_scalar(&self) -> Option<&str> {
+        match self {
+            Self::Null => None,
+            Self::Scalar(text) => Some(text),
+            Self::Flow(_) => None,
+        }
+    }
+
+    /// Whether this value is a flow sequence.
+    #[must_use]
+    pub fn is_flow(&self) -> bool {
+        matches!(self, Self::Flow(_))
+    }
+}
+
+impl From<Option<String>> for PatchValue {
+    fn from(value: Option<String>) -> Self {
+        match value {
+            None => Self::Null,
+            Some(text) => Self::Scalar(text),
+        }
+    }
+}
+
+impl From<&str> for PatchValue {
+    fn from(value: &str) -> Self {
+        Self::Scalar(value.to_owned())
+    }
+}
+
+impl From<String> for PatchValue {
+    fn from(value: String) -> Self {
+        Self::Scalar(value)
+    }
+}
+
 /// Renders a patch value as the bytes that go after `key: `.
 ///
 /// `None` writes `null`, which is a value (M7-6). Deleting a key is not part of
@@ -28,6 +85,61 @@ pub fn render_value(value: Option<&str>) -> String {
         Some(text) if plain_is_safe(text) && reads_back_bare(text) => text.to_owned(),
         Some(text) => quoted(text),
     }
+}
+
+/// Renders a [`PatchValue`] as the bytes that go after `key: `.
+#[must_use]
+pub fn render_patch_value(value: &PatchValue) -> String {
+    match value {
+        PatchValue::Null => "null".to_owned(),
+        PatchValue::Scalar(text) => render_value(Some(text)),
+        PatchValue::Flow(items) => flow(items),
+    }
+}
+
+/// Renders a flow sequence: `[a, b]`, one space after each comma.
+///
+/// Every item goes through the same rule a bare scalar does, so an item that
+/// would change meaning is quoted instead. Inside a flow collection a comma or
+/// a closing bracket is ordinary text once quoted, which is why `quoted` is
+/// enough here and no second escaper is needed.
+fn flow(items: &[String]) -> String {
+    let rendered: Vec<String> = items
+        .iter()
+        .map(|item| {
+            if plain_is_safe(item) && reads_back_flow_item(item) {
+                item.clone()
+            } else {
+                quoted(item)
+            }
+        })
+        .collect();
+    format!("[{}]", rendered.join(", "))
+}
+
+/// Whether `text` written bare inside a flow sequence reads back as the same
+/// string.
+///
+/// The bare-scalar check asks "does `k: text` read back as a string". A flow
+/// item is asked a different question: does `k: [text]` read back as a one-item
+/// sequence of that string. Both answers decide the same way, through the
+/// parser, so the two paths cannot drift apart.
+fn reads_back_flow_item(expected: &str) -> bool {
+    if is_yaml_1_1_bool(expected) {
+        return false;
+    }
+    let line = format!("k: [{expected}]\n");
+    let parsed: Value = match oneyaml::from_str(&line) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let Some(mapping) = parsed.as_mapping() else {
+        return false;
+    };
+    let Some(Value::Sequence(seq)) = mapping.get_str("k") else {
+        return false;
+    };
+    matches!(seq.as_slice(), [Value::String(text)] if text == expected)
 }
 
 /// The fast path: the bytes a bare scalar may hold, minus the shapes YAML reads

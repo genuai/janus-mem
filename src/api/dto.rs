@@ -180,19 +180,42 @@ pub struct ReadParams {
     pub corpus: Option<String>,
 }
 
+/// One frontmatter value on the wire: a string, a null, or a flow list.
+///
+/// A list is the flow sequence of SPEC §7.3 step 5, written `[a, b]`. Untagged
+/// and tried in this order, so an array is a list and anything else is a scalar
+/// or a null.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum PatchValueDto {
+    /// A flow sequence of scalars.
+    Flow(Vec<String>),
+    /// A string, or `null`.
+    Scalar(Option<String>),
+}
+
+impl From<PatchValueDto> for crate::write::PatchValue {
+    fn from(value: PatchValueDto) -> Self {
+        match value {
+            PatchValueDto::Flow(items) => Self::Flow(items),
+            PatchValueDto::Scalar(text) => Self::from(text),
+        }
+    }
+}
+
 /// The parameters of one `update_frontmatter` call (§9.3).
 ///
-/// `patch` is one object of key to string-or-null. A `null` writes `null`; a
-/// key is never deleted (M7-6). `expected_hash` is the `content_hash` a read
-/// returned, and the write refuses without it. The map is a `BTreeMap`, so the
-/// keys arrive in one order whatever the caller sent.
+/// `patch` is one object of key to string, null or flow list. A `null` writes
+/// `null`; a key is never deleted (M7-6). `expected_hash` is the `content_hash`
+/// a read returned, and the write refuses without it. The map is a `BTreeMap`,
+/// so the keys arrive in one order whatever the caller sent.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateParams {
     /// The corpus path of the document; required.
     pub path: String,
     /// The keys to write, and the value of each. `null` writes `null`.
-    pub patch: BTreeMap<String, Option<String>>,
+    pub patch: BTreeMap<String, PatchValueDto>,
     /// The etag a read returned. Required for a write that is not a dry run.
     pub expected_hash: Option<String>,
     /// Insert a block when the document has none. Default false.
@@ -202,12 +225,12 @@ pub struct UpdateParams {
 }
 
 impl UpdateParams {
-    /// The patch as the writer's sorted key list.
+    /// The patch as the writer's key list.
     #[must_use]
-    pub fn keys(&self) -> Vec<(String, Option<String>)> {
+    pub fn keys(&self) -> Vec<(String, crate::write::PatchValue)> {
         self.patch
             .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
+            .map(|(key, value)| (key.clone(), value.clone().into()))
             .collect()
     }
 }
@@ -234,7 +257,7 @@ pub struct WriteParams {
     /// The corpus path of the document; required.
     pub path: String,
     /// The keys to write, and the value of each. `null` writes `null`.
-    pub frontmatter: BTreeMap<String, Option<String>>,
+    pub frontmatter: BTreeMap<String, PatchValueDto>,
     /// The text written after the closing fence, byte for byte.
     pub body: String,
     /// `create` or `overwrite`.

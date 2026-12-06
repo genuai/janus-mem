@@ -74,6 +74,35 @@ fn is_status(text: &str) -> bool {
     STATUS_NAMES.iter().any(|name| *name == text)
 }
 
+/// Whether a reader reads `field` as a list of scalars.
+///
+/// The reader has two shapes. A scalar field coerces a number or a bool to a
+/// string and drops a sequence: a list written under `title` is a claim no
+/// reader acts on. A list field takes a sequence, and a lone scalar as a
+/// one-element list. A write must match the reader, or it stores a value the
+/// corpus cannot answer a question with.
+#[must_use]
+pub fn reads_as_list(field: Field) -> bool {
+    matches!(
+        field,
+        Field::Supersedes | Field::SupersededBy | Field::Tags | Field::SharedWith
+    )
+}
+
+/// The accepted set a refusal for `key` names, in a reader's words.
+///
+/// A caller that refuses a value by shape, before it has a scalar to test, still
+/// owes the caller the same message [`validate`] would give. Both paths read the
+/// same two constants, so they cannot drift.
+#[must_use]
+pub fn accepted_for(config: &Config, key: &str) -> &'static str {
+    match config.field_of(key) {
+        Some(Field::Status) => ACCEPTED_STATUS,
+        Some(Field::Date | Field::EffectiveFrom | Field::EffectiveTo) => ACCEPTED_DATE,
+        _ => "",
+    }
+}
+
 /// Whether `text` is a date the reader parses.
 fn is_date(text: &str) -> bool {
     parse_date(text).is_some()
