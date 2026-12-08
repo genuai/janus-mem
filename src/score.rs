@@ -59,7 +59,12 @@ use Status::{Active, Deprecated, Draft, Superseded, Unknown};
 pub const STATUSES: [Status; 5] = [Active, Draft, Deprecated, Superseded, Unknown];
 
 /// Types that are authoritative facts while `active` (§3.6, S-12).
-pub const FACT_TYPES: [&str; 3] = ["decision", "spec", "principle"];
+///
+/// `goal` joins the set because a committed goal is a standing claim about
+/// what the corpus is for, and an agent asking "what is true now" must read it
+/// beside a decision. The membership is a type list, not a weight: the corpus
+/// sets the goal's authority in `[authority]` (default 1.15, below decision).
+pub const FACT_TYPES: [&str; 4] = ["decision", "spec", "principle", "goal"];
 
 /// A query intent (§7.1). Decay and the status gate read the table, not this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1904,12 +1909,24 @@ mod tests {
                 );
             }
         }
-        for type_name in ["journal", "note", "finding", "idea"] {
+        for type_name in ["journal", "note", "finding", "idea", "runbook"] {
             let doc = with_type(doc(1, Status::Active), type_name, DECISION);
             let active = EffectiveStatus::from(Status::Active);
             assert!(!is_fact(&doc, active), "{type_name} is not a fact type");
         }
-        assert_eq!(cells, 15, "every status times every fact type");
+        assert_eq!(cells, 20, "every status times every fact type");
+    }
+
+    #[test]
+    fn a_draft_or_superseded_goal_is_not_a_fact() {
+        for status in [Status::Active, Status::Draft, Status::Superseded] {
+            let goal = with_type(doc(1, status), "goal", DECISION);
+            assert_eq!(
+                is_fact(&goal, EffectiveStatus::from(status)),
+                status == Status::Active,
+                "{status}"
+            );
+        }
     }
 
     #[test]

@@ -1570,6 +1570,9 @@ fn search_options(params: &SearchParams) -> Result<search::Options, JanusError> 
         scope_only: params.scope_only.unwrap_or_default(),
         limit: params.limit.unwrap_or(search::DEFAULT_LIMIT),
         types: params.types.clone().unwrap_or_default(),
+        // Declared-status narrowing is a CLI filter for now; the MCP and rpc
+        // surfaces keep the intent gate alone.
+        statuses: Vec::new(),
         tags: params.tags.clone().unwrap_or_default(),
         decay_half_life: params.decay_half_life_days,
         include_superseded: params.include_superseded.unwrap_or_default(),

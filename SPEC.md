@@ -236,7 +236,7 @@ Canonical keys (defaults; aliases configurable per §16.1):
 id: 01JABC...            # optional; any opaque string. Omit it and identity is derived (§6.4)
 author: "claude-opus"     # optional provenance; opaque, never inferred, not scored in v1
 title: "Local Caching Architecture"
-type: decision           # open set; defaults: decision|spec|principle|finding|journal|idea|note
+type: decision           # open set; defaults: decision|goal|spec|principle|finding|journal|idea|note
 status: active           # active | draft | superseded | deprecated
 date: 2026-10-29         # authored/decided date; falls back to a date in a name
 effective_from: 2026-11-01  # optional valid-time start; defaults to date
@@ -366,6 +366,7 @@ Authority is a multiplier applied after relevance, derived from `type` and `stat
 | Type | Default weight | Rationale |
 |---|---|---|
 | `decision` | 1.30 | An explicit, committed choice |
+| `goal` | 1.15 | A committed target. It binds like a decision, but names an outcome rather than a ruling, so it ranks under `decision` |
 | `spec` | 1.12 | Committed intent |
 | `principle` | 1.10 | Durable, but general |
 | `finding` | 1.05 | Evidence from research, measurement, or observation. Trustworthy, but not binding |
@@ -673,7 +674,7 @@ These subtleties are easy to get wrong and cheap to pin down:
 
 `--as-of DATE` is a **parameter, not an intent**, and it overrides the intent's semantics: it switches to valid-time filtering (§6.10), turns decay off, and stops gating on status. `--as-of` always implies history ordering. When both `--as-of` and `--intent` are given, `--as-of` wins and the response carries one note naming the overridden intent; that is not a usage error, because the MCP `search` call accepts both parameters and a legal call shape must exist. The expanded date (`YYYY-MM` and `YYYY` become the first day of the period) is echoed as `as_of`.
 
-CLI flags can override parameters individually: `--decay-half-life 30`, `--include-superseded`, `--types decision,spec`, `--corpus all`.
+CLI flags can override parameters individually: `--decay-half-life 30`, `--include-superseded`, `--type decision --type spec`, `--corpus all`.
 
 `--include-superseded` is an override of the `current` gate, not a second status penalty: it uses the `include_superseded` row, which adds declared-`superseded` documents to `current` at status factor **1.0** with decay unchanged and does not admit `deprecated`. On `current` it also cancels the validity window: a flag that shows an old document and then drops it for being old is useless. Under the other intents it is a no-op (not an error), because those rows already include it. It never reaches `authoritative_facts`.
 
@@ -1131,7 +1132,7 @@ janus index [PATHS...] [--rebuild] [--no-embeddings] [--dry-run] [--json] [--wor
 janus search <QUERY> [--intent current|history|evolution|exhaustive]
                      [--as-of DATE] [--corpus primary|all|<id>] [--workspace PATH]
                      [--scope <SCOPE>]... [--scope-only]
-                     [--limit N] [--types T,..] [--tags T,..]
+                     [--limit N] [--type TYPE]... [--status STATUS]... [--tags T,..]
                      [--decay-half-life DAYS] [--include-superseded]
                      [--no-rebuild] [--no-embeddings] [--explain] [--json] [--no-color]
 janus lineage <PATH|--topic QUERY> [--json]
@@ -1173,6 +1174,8 @@ Exit codes: `0` ok, `1` runtime error, `2` usage error, `3` conflict/stale hash,
 Exit codes belong to the CLI. A command exits; a server answers. A tool failure inside `janus rpc` or `janus mcp` is a response line with `ok: false` and a stable `code`, and the process exits `0` when its input ends. Only a startup failure — no corpus, no config — exits `1`, and it exits before the loop starts. §9.4 states the failure object.
 
 `--no-embeddings` is accepted by `index`, `search` and `facts`, and means two different things on purpose: on `index` it is a statement about the generation being published (vectors are carried forward, or dropped when a document's embedded text changed, §8.3), and on `search`/`facts` it is a statement about the query (`degraded`, §9.4).
+
+`search --type` and `search --status` are document filters. `--type` takes canonical type names or configured aliases; `--status` takes the five declared status names in any case. Both may be repeated, and repeated values are an OR, like `--scope`. They combine with `--intent`, `--scope`, `--tags`, `--limit` and `--json` as one AND over the surviving rows, and the status gate still runs: `--status draft --intent evolution` returns nothing, because `evolution` excludes a draft whatever the filter asks for. An unknown type matches no document and returns zero results at exit 0; it is a filter, not a usage error. `--status` reads the declared status, the same value the `status` field and the human table print, never the graph-derived effective status. The `--types` spelling remains as an alias for `--type`. A filtered answer carries a `filter` object in JSON with the canonical `types` and the lowercase `statuses` it applied, and an unfiltered answer carries no such key, so its bytes are unchanged. Additive: `api` stays 1.
 
 `search --explain` adds one `explain` object per row: the three best chunk relevances (`top`, highest first), the distinct query terms matched (`coordination`), the query's indexed terms (`total`), the chunk count, and the matching chunk count. Without the flag the row is unchanged. `scores.aggregate` appears only when the aggregate factor is not `1.0`, so `max` reports no key, the way a neutral `scores.corpus` is omitted.
 
@@ -1217,10 +1220,10 @@ The `initialize` result carries an `instructions` string that describes the type
 |---|---|---|
 | `search` | `query`, `limit?`, `intent?`, `as_of?`, `corpus?`, `scope?`, `scope_only?`, `types?`, `tags?`, `include_superseded?`, `decay_half_life_days?`, `explain?` | Ranked results with score breakdown, age, declared + effective status, validity window, corpus, path |
 | `get_lineage` | `path?` **or** `topic?` (exactly one) | Ordered chain with relation edges and terminal state |
-| `get_authoritative_facts` | `query?`, `tags?`, `types?`, `scope?`, `limit?`, `corpus?` | Active decisions/specs/principles only |
+| `get_authoritative_facts` | `query?`, `tags?`, `types?`, `scope?`, `limit?`, `corpus?` | Active decisions/specs/principles/goals only |
 | `read_document` | `path`, `max_chars?`, `chunk_id?`, `corpus?` | Frontmatter as JSON + body (or a specific chunk's span), and the corpus it came from |
 
-`authoritative_facts` uses its own **active-only inclusion rule** — canonical type in {`decision`, `spec`, `principle`}, effective status `active`, inside its validity window, no decay, status factor 1.0 — and not the `current` intent's gate, which admits `draft` (0.7×) and `unknown` (1.0×). A weight is not an inclusion rule. Declared status alone is not enough: a document declared `active` but replaced by a link must not return as an authoritative fact.
+`authoritative_facts` uses its own **active-only inclusion rule** — canonical type in {`decision`, `spec`, `principle`, `goal`}, effective status `active`, inside its validity window, no decay, status factor 1.0 — and not the `current` intent's gate, which admits `draft` (0.7×) and `unknown` (1.0×). A weight is not an inclusion rule. Declared status alone is not enough: a document declared `active` but replaced by a link must not return as an authoritative fact.
 
 MCP reads inherit the index refresh and the refusal. They expose no `--no-rebuild`, so a cold mismatch is answered with `index needs a full build: run janus index`, which names the command the agent must run. A changed corpus refreshes under the same non-blocking lock, and a busy writer is a skip, never an error, so a read tool cannot fail because another process is building.
 
