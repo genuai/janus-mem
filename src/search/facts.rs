@@ -178,7 +178,7 @@ pub(crate) fn compute(
     } else {
         Gate::facts(&graph, &scopes, today)
     };
-    let filter = Filter::new(config, &options.types, &options.tags, scopes, gate);
+    let filter = Filter::new(config, &options.types, &[], &options.tags, scopes, gate);
     let selection = select(&rows, &filter);
     let (selected, map) = (selection.selected, selection.map);
     let docs: Vec<ScoreDoc<'_>> = selected
@@ -238,6 +238,7 @@ pub(crate) fn compute(
             intent: None,
             as_of: None,
             filter: &filter,
+            echo_filter: false,
             limit: options.limit,
             alpha: 0.0,
             degraded: &degraded,

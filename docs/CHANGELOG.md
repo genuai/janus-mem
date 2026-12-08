@@ -14,6 +14,12 @@ the prior tag.
   default authority is `1.15`, set in `[authority]`: below `decision` at `1.30`
   and above `spec` at `1.12`. A corpus that wants another weight sets
   `goal` in its own `janus.toml`.
+- `janus search --type` and `--status` narrow a query by canonical type and by
+  declared status. Repeated values are an OR. An unknown type returns zero
+  results at exit 0, and `--status` reads the declared status, not the
+  graph-derived effective one. Both combine with `--intent`, `--scope`,
+  `--tags`, `--limit` and `--json`, and a filtered answer carries a `filter`
+  object with the canonical values it applied. `--types` stays as an alias.
 
 ## 0.4.3 - 2026-12-06
 
