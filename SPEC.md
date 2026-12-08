@@ -236,7 +236,7 @@ Canonical keys (defaults; aliases configurable per §16.1):
 id: 01JABC...            # optional; any opaque string. Omit it and identity is derived (§6.4)
 author: "claude-opus"     # optional provenance; opaque, never inferred, not scored in v1
 title: "Local Caching Architecture"
-type: decision           # open set; defaults: decision|spec|principle|finding|journal|idea|note
+type: decision           # open set; defaults: decision|goal|spec|principle|finding|journal|idea|note
 status: active           # active | draft | superseded | deprecated
 date: 2026-10-29         # authored/decided date; falls back to a date in a name
 effective_from: 2026-11-01  # optional valid-time start; defaults to date
@@ -366,6 +366,7 @@ Authority is a multiplier applied after relevance, derived from `type` and `stat
 | Type | Default weight | Rationale |
 |---|---|---|
 | `decision` | 1.30 | An explicit, committed choice |
+| `goal` | 1.15 | A committed target. It binds like a decision, but names an outcome rather than a ruling, so it ranks under `decision` |
 | `spec` | 1.12 | Committed intent |
 | `principle` | 1.10 | Durable, but general |
 | `finding` | 1.05 | Evidence from research, measurement, or observation. Trustworthy, but not binding |
@@ -1217,10 +1218,10 @@ The `initialize` result carries an `instructions` string that describes the type
 |---|---|---|
 | `search` | `query`, `limit?`, `intent?`, `as_of?`, `corpus?`, `scope?`, `scope_only?`, `types?`, `tags?`, `include_superseded?`, `decay_half_life_days?`, `explain?` | Ranked results with score breakdown, age, declared + effective status, validity window, corpus, path |
 | `get_lineage` | `path?` **or** `topic?` (exactly one) | Ordered chain with relation edges and terminal state |
-| `get_authoritative_facts` | `query?`, `tags?`, `types?`, `scope?`, `limit?`, `corpus?` | Active decisions/specs/principles only |
+| `get_authoritative_facts` | `query?`, `tags?`, `types?`, `scope?`, `limit?`, `corpus?` | Active decisions/specs/principles/goals only |
 | `read_document` | `path`, `max_chars?`, `chunk_id?`, `corpus?` | Frontmatter as JSON + body (or a specific chunk's span), and the corpus it came from |
 
-`authoritative_facts` uses its own **active-only inclusion rule** — canonical type in {`decision`, `spec`, `principle`}, effective status `active`, inside its validity window, no decay, status factor 1.0 — and not the `current` intent's gate, which admits `draft` (0.7×) and `unknown` (1.0×). A weight is not an inclusion rule. Declared status alone is not enough: a document declared `active` but replaced by a link must not return as an authoritative fact.
+`authoritative_facts` uses its own **active-only inclusion rule** — canonical type in {`decision`, `spec`, `principle`, `goal`}, effective status `active`, inside its validity window, no decay, status factor 1.0 — and not the `current` intent's gate, which admits `draft` (0.7×) and `unknown` (1.0×). A weight is not an inclusion rule. Declared status alone is not enough: a document declared `active` but replaced by a link must not return as an authoritative fact.
 
 MCP reads inherit the index refresh and the refusal. They expose no `--no-rebuild`, so a cold mismatch is answered with `index needs a full build: run janus index`, which names the command the agent must run. A changed corpus refreshes under the same non-blocking lock, and a busy writer is a skip, never an error, so a read tool cannot fail because another process is building.
 

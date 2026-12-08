@@ -60,7 +60,9 @@ proposal = "idea"
 # journal entry with the highest raw lexical score in its result set lost to a
 # digest that restated its rule. At 1.12 the entry wins by 2.6%. The order is
 # unchanged, so an authority-ordered list reads the same sequence.
+# `goal` is a target, not a ruling: below decision, above spec.
 decision = 1.30
+goal = 1.15
 spec = 1.12
 principle = 1.10
 finding = 1.05

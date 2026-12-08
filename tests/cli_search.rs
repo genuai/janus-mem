@@ -991,6 +991,50 @@ fn case_7_2b_facts_types_returns_only_the_named_types() {
 }
 
 #[test]
+fn case_7_2b_a_goal_is_a_fact_while_active() {
+    // A goal is a fact type with its three statuses: `active` is a fact,
+    // `draft` and `superseded` are not, whatever the search gate admits.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("janus.toml"), "corpus_id = \"goals\"\n").unwrap();
+    for (rel_path, status) in [
+        ("goals/active.md", "active"),
+        ("goals/draft.md", "draft"),
+        ("goals/superseded.md", "superseded"),
+    ] {
+        let path = root.join(rel_path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            path,
+            format!(
+                "---\ntitle: {status} goal\ntype: goal\nstatus: {status}\ndate: 2024-01-01\n---\n\nroadmap\n"
+            ),
+        )
+        .unwrap();
+    }
+    index(root);
+
+    // The facts listing keeps the fact-type path: only `active`.
+    assert_eq!(
+        result_paths(&common::facts_json(root, &[])),
+        vec!["goals/active.md"]
+    );
+
+    // The search gate is unchanged: `current` admits a draft at 0.7x and drops
+    // a declared-superseded document, while `exhaustive` includes every status.
+    let mut current = result_paths(&search_json(root, &["roadmap", "--intent", "current"]));
+    current.sort();
+    assert_eq!(current, vec!["goals/active.md", "goals/draft.md"]);
+
+    let mut exhaustive = result_paths(&search_json(root, &["roadmap", "--intent", "exhaustive"]));
+    exhaustive.sort();
+    assert_eq!(
+        exhaustive,
+        vec!["goals/active.md", "goals/draft.md", "goals/superseded.md"]
+    );
+}
+
+#[test]
 fn facts_ignores_the_superseded_search_override() {
     let vault = fixture_vault();
     index(vault.path());
@@ -1239,7 +1283,7 @@ fn facts_explains_a_corpus_without_fact_types() {
         .collect();
     assert!(
         notes.contains(
-            &"no document declares type decision, spec or principle; \
+            &"no document declares type decision, spec, principle or goal; \
               showing the newest documents instead"
         ),
         "{report}"

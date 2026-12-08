@@ -35,7 +35,7 @@ use crate::error::JanusError;
 pub enum Tool {
     /// `search`: ranked documents for one query.
     Search,
-    /// `get_authoritative_facts`: active decisions, specs and principles.
+    /// `get_authoritative_facts`: active decisions, specs, principles and goals.
     AuthoritativeFacts,
     /// `get_lineage`: the supersession chain around one document.
     Lineage,

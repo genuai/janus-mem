@@ -461,7 +461,7 @@ pub enum Command {
         json: bool,
     },
 
-    /// List authoritative facts: active decisions, specs and principles (§3.6)
+    /// List authoritative facts: active decisions, specs, principles and goals (§3.6)
     Facts {
         /// Narrow the listing by relevance and report the score
         #[arg(long, value_name = "Q")]

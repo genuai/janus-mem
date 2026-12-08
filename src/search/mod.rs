@@ -1689,7 +1689,10 @@ fn write_human(out: &mut impl io::Write, r: &Report) {
             let _ = writeln!(out, "query:   {query:?}  limit = {}", r.limit);
         }
         (None, ..) => {
-            let _ = writeln!(out, "facts:   active decisions, specs and principles");
+            let _ = writeln!(
+                out,
+                "facts:   active decisions, specs, principles and goals"
+            );
         }
     }
     let _ = writeln!(out);
