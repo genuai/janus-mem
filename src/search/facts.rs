@@ -1,8 +1,8 @@
 //! `janus facts`: authoritative facts only (SPEC §9.2, §3.6, S-12).
 //!
 //! The predicate is an **inclusion rule**, not the `current` gate: a document is
-//! a fact when its canonical type is `decision`, `spec` or `principle`, its
-//! **effective** status is `active`, and its validity window contains today.
+//! a fact when its canonical type is `decision`, `spec`, `principle` or `goal`,
+//! its **effective** status is `active`, and its validity window contains today.
 //! `current` admits `draft` (0.7×) and `unknown` (1.0×), so reusing it would
 //! surface draft specifications as authoritative facts; a weight is not an
 //! inclusion rule (§3.6). The status is the derived one, so a document declared
@@ -16,8 +16,8 @@
 //!
 //! # A corpus with no facts
 //!
-//! A vault that was never written for this tool declares no `decision`, `spec`
-//! or `principle`. An empty list then hides the cause. When no document in the
+//! A vault that was never written for this tool declares no `decision`, `spec`,
+//! `principle` or `goal`. An empty list then hides the cause. When no document in the
 //! corpus has a fact type, this command says so in one note and lists the newest
 //! documents of any type instead, under `current`'s inclusion rule and sort
 //! (M4B §3.6). The fallback is a report; it is not a new result contract.
@@ -204,7 +204,7 @@ pub(crate) fn compute(
     let mut notes = Vec::new();
     if fallback {
         notes.push(
-            "no document declares type decision, spec or principle; \
+            "no document declares type decision, spec, principle or goal; \
              showing the newest documents instead"
                 .to_owned(),
         );

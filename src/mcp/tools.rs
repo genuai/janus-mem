@@ -206,8 +206,8 @@ fn describe(tool: Tool) -> &'static str {
              terminal state. Name the document with path or with topic, exactly one."
         }
         Tool::AuthoritativeFacts => {
-            "Active decisions, specs and principles only: canonical type, effective \
-             status active, inside the validity window."
+            "Active decisions, specs, principles and goals only: canonical type, \
+             effective status active, inside the validity window."
         }
         Tool::ReadDocument => {
             "One document's frontmatter and body, or one chunk's span. The only tool \
@@ -346,7 +346,7 @@ fn schema(tool: Tool) -> Value {
                     "type": "array",
                     "items": { "type": "string" },
                     "description": "Canonical type names or configured aliases. \
-                                    Default: decision, spec and principle."
+                                    Default: decision, spec, principle and goal."
                 },
                 "scope": {
                     "type": "array",

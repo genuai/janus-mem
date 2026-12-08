@@ -119,7 +119,7 @@ stay separate.
 | `chunks` | the chunks one document was split into |
 | `index` | build the index, or rebuild it |
 | `search` | ranked documents for one query |
-| `facts` | active decisions, specs and principles for one query |
+| `facts` | active decisions, specs, principles and goals for one query |
 
 Read commands accept `--corpus` in a workspace: the primary answers by
 default, and an archived corpus answers when you ask for it.

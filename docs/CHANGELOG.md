@@ -3,6 +3,18 @@
 Every shipped batch gets a git tag and an entry here. A regression rolls back to
 the prior tag.
 
+## Unreleased
+
+### Added
+
+- `janus facts` lists active `goal` documents beside decisions, specs and
+  principles. A goal is authoritative while its effective status is `active`;
+  `draft`, `superseded` and `deprecated` goals stay out of the current list and
+  appear under `--intent exhaustive`, exactly as the other fact types do. The
+  default authority is `1.15`, set in `[authority]`: below `decision` at `1.30`
+  and above `spec` at `1.12`. A corpus that wants another weight sets
+  `goal` in its own `janus.toml`.
+
 ## 0.4.3 - 2026-12-06
 
 ### Added

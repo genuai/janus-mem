@@ -1704,9 +1704,14 @@ fn resolve_bm25(raw: &RawScoring, warnings: &mut Vec<ConfigWarning>) -> (f64, f6
 /// directly — `facts` does — is preserved. Status is a separate factor, so the
 /// R4 B layer cannot move by construction, and decay follows the type name, not
 /// the weight.
+///
+/// `goal` sits at 1.15: a committed goal binds like a decision but is a target,
+/// not a ruling, so it ranks under `decision` and over `spec`. A corpus that
+/// treats goals as binding sets its own `[authority] goal`.
 fn default_authority() -> BTreeMap<String, f64> {
     let pairs = [
         ("decision", 1.30),
+        ("goal", 1.15),
         ("spec", 1.12),
         ("principle", 1.10),
         ("finding", 1.05),
@@ -2775,6 +2780,17 @@ mod tests {
             config.type_aliases().get("adr").map(String::as_str),
             Some("decision")
         );
+    }
+
+    #[test]
+    fn goal_is_weighted_below_decision_and_above_spec() {
+        // A committed goal ranks under a decision and over a spec. The value
+        // lives in `[authority]`, so a corpus can move it without a release.
+        let config = parse("");
+        let goal = config.resolve_type("goal").spec.authority;
+        assert!((goal - 1.15).abs() < f64::EPSILON, "goal is {goal}");
+        assert!(goal < config.resolve_type("decision").spec.authority);
+        assert!(goal > config.resolve_type("spec").spec.authority);
     }
 
     #[test]
