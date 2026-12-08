@@ -27,7 +27,7 @@ use crate::index::embed::Embedder;
 use crate::workspace::{Corpus, Role, Workspace};
 
 use super::facts::{self, Order as FactsOrder};
-use super::{Answer, HitDto, IndexDto, Options, Report, check, prepare, rank, render};
+use super::{Answer, FilterDto, HitDto, IndexDto, Options, Report, check, prepare, rank, render};
 
 /// Which corpora one query reads (§2.3).
 ///
@@ -263,6 +263,7 @@ pub(crate) fn report_search(
             intent: ranked.reported_intent(),
             as_of: ranked.as_of,
             filter: &ranked.filter,
+            echo_filter: true,
             limit: options.limit,
             alpha: ranked.alpha,
             degraded: &ranked.degraded,
@@ -444,6 +445,7 @@ fn merge(
         query: head.query,
         intent: head.intent,
         as_of: head.as_of,
+        filter: head.filter,
         limit,
         taken_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         alpha: head.alpha,
@@ -467,6 +469,8 @@ struct Head {
     query: Option<String>,
     intent: Option<&'static str>,
     as_of: Option<String>,
+    /// The type and status filter the query applied; the same in every part.
+    filter: Option<FilterDto>,
     alpha: f64,
     stale: bool,
 }
@@ -479,6 +483,7 @@ impl Head {
         self.query = report.query.clone();
         self.intent = report.intent;
         self.as_of = report.as_of.clone();
+        self.filter = report.filter.clone();
         self.alpha = report.alpha;
     }
 }
