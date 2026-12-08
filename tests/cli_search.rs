@@ -765,6 +765,89 @@ fn types_and_tags_filter_from_the_published_snapshot() {
 }
 
 #[test]
+fn search_types_status_and_unknown_type_end_to_end() {
+    // Three documents, all matching "tablet", so only the filter can separate
+    // them. Top-level files keep the path-type hint out of the reading.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("janus.toml"), "corpus_id = \"filters\"\n").unwrap();
+    for (name, kind, status) in [
+        ("goal.md", "goal", "active"),
+        ("decision.md", "decision", "active"),
+        ("spec.md", "spec", "draft"),
+    ] {
+        fs::write(
+            root.join(name),
+            format!(
+                "---\ntitle: {kind}\ntype: {kind}\nstatus: {status}\ndate: 2024-01-01\n---\n\ntablet\n"
+            ),
+        )
+        .unwrap();
+    }
+    index(root);
+
+    // `--type` keeps only the named canonical type.
+    let goals = search_json(root, &["tablet", "--type", "goal"]);
+    assert_eq!(result_paths(&goals), vec!["goal.md"]);
+    assert_eq!(goals["filter"]["types"], serde_json::json!(["goal"]));
+    assert!(goals["filter"].get("statuses").is_none(), "{goals}");
+
+    // An alias echoes the canonical name it resolved to.
+    let decisions = search_json(root, &["tablet", "--type", "adr"]);
+    assert_eq!(result_paths(&decisions), vec!["decision.md"]);
+    assert_eq!(
+        decisions["filter"]["types"],
+        serde_json::json!(["decision"])
+    );
+
+    // Repeated `--type` is an OR, like `--scope`.
+    let both = search_json(root, &["tablet", "--type", "goal", "--type", "decision"]);
+    assert_eq!(
+        paths(&both),
+        std::collections::BTreeSet::from(["decision.md".to_owned(), "goal.md".to_owned()])
+    );
+    assert_eq!(
+        both["filter"]["types"],
+        serde_json::json!(["decision", "goal"])
+    );
+
+    // An unknown type is an empty answer, not an error: exit 0, zero rows.
+    let unknown = search_json(root, &["tablet", "--type", "runbook"]);
+    assert!(result_paths(&unknown).is_empty(), "{unknown}");
+    assert_eq!(unknown["filter"]["types"], serde_json::json!(["runbook"]));
+
+    // `--status` matches the declared status, and combines with the intent
+    // gate: a draft spec is admitted by `exhaustive`, and not by `current`.
+    let drafts = search_json(root, &["tablet", "--status", "draft"]);
+    assert_eq!(result_paths(&drafts), vec!["spec.md"]);
+    assert_eq!(drafts["filter"]["statuses"], serde_json::json!(["draft"]));
+
+    // `--status` combines with the intent gate: `evolution` excludes a draft,
+    // so the same status asks for nothing there.
+    let evolved = search_json(
+        root,
+        &["tablet", "--status", "draft", "--intent", "evolution"],
+    );
+    assert!(result_paths(&evolved).is_empty(), "{evolved}");
+
+    // `--limit` cuts after the filter, and the JSON keeps the filter object.
+    let limited = search_json(
+        root,
+        &[
+            "tablet", "--type", "goal", "--type", "decision", "--limit", "1",
+        ],
+    );
+    assert_eq!(result_paths(&limited).len(), 1, "{limited}");
+    assert_eq!(limited["filter"]["types"].as_array().unwrap().len(), 2);
+
+    // The old spelling still works.
+    assert_eq!(
+        result_paths(&search_json(root, &["tablet", "--types", "spec"])),
+        vec!["spec.md"]
+    );
+}
+
+#[test]
 fn scopes_filter_end_to_end() {
     let vault = scope_vault();
     index(vault.path());
@@ -987,6 +1070,50 @@ fn case_7_2b_facts_types_returns_only_the_named_types() {
     assert_eq!(
         result_paths(&common::facts_json(root, &["--types", "adhoc"])),
         Vec::<String>::new()
+    );
+}
+
+#[test]
+fn case_7_2b_a_goal_is_a_fact_while_active() {
+    // A goal is a fact type with its three statuses: `active` is a fact,
+    // `draft` and `superseded` are not, whatever the search gate admits.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("janus.toml"), "corpus_id = \"goals\"\n").unwrap();
+    for (rel_path, status) in [
+        ("goals/active.md", "active"),
+        ("goals/draft.md", "draft"),
+        ("goals/superseded.md", "superseded"),
+    ] {
+        let path = root.join(rel_path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            path,
+            format!(
+                "---\ntitle: {status} goal\ntype: goal\nstatus: {status}\ndate: 2024-01-01\n---\n\nroadmap\n"
+            ),
+        )
+        .unwrap();
+    }
+    index(root);
+
+    // The facts listing keeps the fact-type path: only `active`.
+    assert_eq!(
+        result_paths(&common::facts_json(root, &[])),
+        vec!["goals/active.md"]
+    );
+
+    // The search gate is unchanged: `current` admits a draft at 0.7x and drops
+    // a declared-superseded document, while `exhaustive` includes every status.
+    let mut current = result_paths(&search_json(root, &["roadmap", "--intent", "current"]));
+    current.sort();
+    assert_eq!(current, vec!["goals/active.md", "goals/draft.md"]);
+
+    let mut exhaustive = result_paths(&search_json(root, &["roadmap", "--intent", "exhaustive"]));
+    exhaustive.sort();
+    assert_eq!(
+        exhaustive,
+        vec!["goals/active.md", "goals/draft.md", "goals/superseded.md"]
     );
 }
 
@@ -1239,7 +1366,7 @@ fn facts_explains_a_corpus_without_fact_types() {
         .collect();
     assert!(
         notes.contains(
-            &"no document declares type decision, spec or principle; \
+            &"no document declares type decision, spec, principle or goal; \
               showing the newest documents instead"
         ),
         "{report}"

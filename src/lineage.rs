@@ -243,6 +243,7 @@ fn topic_options(topic: &str, options: &Options) -> search::Options {
         scope_only: false,
         limit: 1,
         types: Vec::new(),
+        statuses: Vec::new(),
         tags: Vec::new(),
         decay_half_life: None,
         include_superseded: false,

@@ -415,9 +415,18 @@ pub enum Command {
         #[arg(long, value_name = "N", default_value_t = crate::search::DEFAULT_LIMIT)]
         limit: usize,
 
-        /// Restrict to these canonical types or configured aliases
-        #[arg(long, value_name = "T,..", value_delimiter = ',')]
+        /// Restrict to these canonical types or configured aliases; repeatable
+        #[arg(
+            long = "type",
+            visible_alias = "types",
+            value_name = "TYPE",
+            value_delimiter = ','
+        )]
         types: Vec<String>,
+
+        /// Restrict to these declared statuses; repeatable
+        #[arg(long = "status", value_name = "STATUS", value_delimiter = ',')]
+        statuses: Vec<String>,
 
         /// Restrict to documents carrying any of these tags
         #[arg(long, value_name = "T,..", value_delimiter = ',')]
@@ -461,7 +470,7 @@ pub enum Command {
         json: bool,
     },
 
-    /// List authoritative facts: active decisions, specs and principles (§3.6)
+    /// List authoritative facts: active decisions, specs, principles and goals (§3.6)
     Facts {
         /// Narrow the listing by relevance and report the score
         #[arg(long, value_name = "Q")]

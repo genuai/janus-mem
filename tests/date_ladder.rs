@@ -221,6 +221,7 @@ fn p8_options(query: &str) -> Options {
         scope_only: false,
         limit: 20,
         types: Vec::new(),
+        statuses: Vec::new(),
         tags: Vec::new(),
         decay_half_life: None,
         include_superseded: false,

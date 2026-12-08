@@ -61,8 +61,11 @@ pub struct Options {
     pub scope_only: bool,
     /// Maximum documents returned, after grouping (§3.1 step 5).
     pub limit: usize,
-    /// Canonical type names or configured aliases.
+    /// Canonical type names or configured aliases; repeated `--type` is an OR.
     pub types: Vec<String>,
+    /// Declared statuses; repeated `--status` is an OR. Resolved through
+    /// [`Status::parse`], so a name the reader does not know matches `unknown`.
+    pub statuses: Vec<String>,
     /// Frontmatter tags; a document matches any one of them.
     pub tags: Vec<String>,
     /// `--decay-half-life`; overrides the parameter, never `timeless` (§9 gap 9).
@@ -327,7 +330,14 @@ pub(crate) fn rank(
         options.as_of,
         clock.today(),
     );
-    let filter = Filter::new(config, &options.types, &options.tags, scopes, gate);
+    let filter = Filter::new(
+        config,
+        &options.types,
+        &options.statuses,
+        &options.tags,
+        scopes,
+        gate,
+    );
     let selection = select(&rows, &filter);
     let (selected, map) = (selection.selected, selection.map);
     let docs: Vec<ScoreDoc<'_>> = selected
@@ -718,6 +728,7 @@ pub(crate) fn report(
         intent: ranked.reported_intent(),
         as_of: ranked.as_of,
         filter: &ranked.filter,
+        echo_filter: true,
         limit: options.limit,
         alpha: ranked.alpha,
         degraded: &ranked.degraded,
@@ -1220,6 +1231,7 @@ pub(crate) enum Verdict {
 /// Type, tag, scope, status and time: eligibility, never a weight (§3.1 step 3).
 pub(crate) struct Filter {
     types: BTreeSet<String>,
+    statuses: Vec<Status>,
     tags: BTreeSet<String>,
     scopes: ScopeFilter,
     gate: Gate,
@@ -1227,10 +1239,12 @@ pub(crate) struct Filter {
 
 impl Filter {
     /// Canonicalizes types through the config registry, so `adr` matches
-    /// `decision` (§6.6.1), and folds tag case for a friendlier match.
+    /// `decision` (§6.6.1), folds tag case for a friendlier match, and resolves
+    /// status names case-insensitively.
     pub(crate) fn new(
         config: &Config,
         types: &[String],
+        statuses: &[String],
         tags: &[String],
         scopes: ScopeFilter,
         gate: Gate,
@@ -1240,21 +1254,39 @@ impl Filter {
                 .iter()
                 .map(|name| config.resolve_type(name).name.into_owned())
                 .collect(),
+            statuses: {
+                let mut resolved: Vec<Status> =
+                    statuses.iter().map(|name| Status::parse(name)).collect();
+                resolved.sort_by_key(|status| status.as_str());
+                resolved.dedup();
+                resolved
+            },
             tags: tags.iter().map(|tag| normalise_tag(tag)).collect(),
             scopes,
             gate,
         }
     }
 
+    /// The canonical type names the query asked for, sorted for the echo.
+    pub(crate) fn types(&self) -> Vec<String> {
+        self.types.iter().cloned().collect()
+    }
+
+    /// The declared statuses the query asked for, sorted for the echo.
+    pub(crate) fn statuses(&self) -> Vec<&'static str> {
+        self.statuses.iter().map(|status| status.as_str()).collect()
+    }
+
     /// The full eligibility rule for one row, with the reason it failed.
     pub(crate) fn evaluate(&self, row: &DocRow) -> Verdict {
         let type_ok = self.types.is_empty() || self.types.contains(row.type_name.as_str());
+        let status_ok = self.statuses.is_empty() || self.statuses.contains(&row.status);
         let tag_ok = self.tags.is_empty()
             || row
                 .tags
                 .iter()
                 .any(|tag| self.tags.contains(&normalise_tag(tag)));
-        if !(type_ok && tag_ok && self.scopes.matches(&row.scope, &row.shared_with)) {
+        if !(type_ok && status_ok && tag_ok && self.scopes.matches(&row.scope, &row.shared_with)) {
             return Verdict::Filtered;
         }
 
@@ -1396,6 +1428,9 @@ pub(crate) struct Answer<'a> {
     pub(crate) as_of: Option<NaiveDate>,
     /// The gate this answer passed; it holds the window and status maps.
     pub(crate) filter: &'a Filter,
+    /// Echo `filter` in the JSON report. `search` does; `facts` keeps the
+    /// report it had before the flag existed.
+    pub(crate) echo_filter: bool,
     pub(crate) limit: usize,
     pub(crate) alpha: f64,
     pub(crate) degraded: &'a [String],
@@ -1469,6 +1504,20 @@ struct IndexDto {
     stale: bool,
 }
 
+/// The type and status filter a `search` answer applied (P2).
+///
+/// Absent from the report when the query asked for neither, so an unfiltered
+/// answer is byte-identical to the one before these flags existed. Values are
+/// canonical: a type alias echoes its canonical name, and a status echoes its
+/// lowercase name.
+#[derive(Debug, Clone, Serialize)]
+struct FilterDto {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    types: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    statuses: Vec<&'static str>,
+}
+
 /// The one answer of `search` and `facts`, owned, so a caller can render it or
 /// hand it to an adapter (M6 §2.4).
 ///
@@ -1490,6 +1539,9 @@ pub(crate) struct Report {
     /// The expanded valid-time date (§3.8). Additive: `api` stays 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     as_of: Option<String>,
+    /// The type and status filter this answer applied. Additive: `api` stays 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    filter: Option<FilterDto>,
     limit: usize,
     taken_ms: u64,
     alpha: f64,
@@ -1502,6 +1554,13 @@ pub(crate) struct Report {
 
 impl Report {
     fn new(answer: &Answer<'_>) -> Self {
+        let types = answer.filter.types();
+        let statuses = answer.filter.statuses();
+        let filter = if answer.echo_filter && !(types.is_empty() && statuses.is_empty()) {
+            Some(FilterDto { types, statuses })
+        } else {
+            None
+        };
         Self {
             vault: answer.root.display().to_string(),
             corpus_id: answer.config.corpus_id.clone(),
@@ -1509,6 +1568,7 @@ impl Report {
             query: answer.query.map(str::to_owned),
             intent: answer.intent.map(intent_name),
             as_of: answer.as_of.map(|date| date.to_string()),
+            filter,
             limit: answer.limit,
             taken_ms: u64::try_from(answer.started.elapsed().as_millis()).unwrap_or(u64::MAX),
             alpha: answer.alpha,
@@ -1689,7 +1749,10 @@ fn write_human(out: &mut impl io::Write, r: &Report) {
             let _ = writeln!(out, "query:   {query:?}  limit = {}", r.limit);
         }
         (None, ..) => {
-            let _ = writeln!(out, "facts:   active decisions, specs and principles");
+            let _ = writeln!(
+                out,
+                "facts:   active decisions, specs, principles and goals"
+            );
         }
     }
     let _ = writeln!(out);
@@ -1783,6 +1846,7 @@ mod tests {
             scope_only: false,
             limit: 10,
             types: Vec::new(),
+            statuses: Vec::new(),
             tags: Vec::new(),
             decay_half_life: None,
             include_superseded: false,
