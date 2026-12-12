@@ -558,3 +558,127 @@ shape nobody has.
 
 A writer milestone plan, one flag on `janus set`, the same flag on the
 `update_frontmatter` tool, and the SPEC §7.3 refusal text updated to name it.
+
+---
+
+## I-10 — `check_answerable`: grade corpus coverage before searching
+
+**Status:** parked (2026-12-12). Source: an external design, reviewed below.
+
+### Idea
+
+Answer "can this corpus answer this at all?" without running retrieval. Today an
+uncovered question returns a weak top-3 and reads like an answer. A coverage grade
+turns that into a refusal or a clarification request.
+
+```
+question
+   |
+   v
+extract the entities it names
+   |
+   v
+match each against frontmatter keys, types, tags, and the edge verbs
+   |
+   v
+coverage = share of entities with a match
+   |
+   +-- high  -> run the search normally
+   +-- low   -> report the gap, return no ranked results
+```
+
+The deterministic pass needs no model and sends nothing off the machine: the
+matching set is the declared vocabulary the corpus already carries. A model pass
+over entities is optional and stays local, behind the same trigger as I-7.
+
+### Why this is worth reviewing
+
+It is the one capability the corpus does not have. Retrieval always returns
+something. Nothing currently distinguishes "found it" from "found the nearest
+thing". A coverage number also gives the graph trial a second measure: not only
+did expansion lift reach, it lifted answerability.
+
+### Open questions
+
+- What is the threshold at which a low score becomes a refusal rather than a note?
+- Do declared edges count as a match, or only declared vocabulary?
+- Does the grade belong in `janus search` output, in a separate command, or as an
+  MCP tool the caller invokes first?
+
+### Where it would land
+
+A read-path change: one new command, one new MCP tool, and the SPEC search
+section. No format change, so no `format_version` bump.
+
+---
+
+## I-11 — Certification as a state separate from status
+
+**Status:** parked (2026-12-12). Source: an external design, reviewed below.
+
+### Idea
+
+Separate "this document is current" from "someone tested this document against
+real questions". Today `status` carries currency and supersession. It does not
+carry evidence.
+
+A certified flag would mean: real questions were put at this document, the answers
+held, and the date is recorded. It is a property of the evidence, not of the
+revision.
+
+### Why this is worth reviewing
+
+A corpus grows faster than it is verified. Currency and evidence decay on
+different clocks, and one field cannot carry both. A document can be current,
+unsuperseded, and never once tested.
+
+### Open questions
+
+- Does certification expire, on what clock, and what renews it?
+- Is it one flag, or a date plus the questions that were asked?
+- Does an uncertified document rank lower, or only report as uncertified?
+
+### Where it would land
+
+One frontmatter key, one `janus doctor` rule, and the SPEC frontmatter section.
+The writer already accepts string and null scalars, so a date and a name fit.
+
+---
+
+## I-12 — Label every pipeline step deterministic or model
+
+**Status:** parked (2026-12-12). Source: an external design, reviewed below.
+
+### Idea
+
+Annotate each stage of an index or query path as deterministic or model-backed,
+and print that annotation with the result. The value is that cost and
+reproducibility become visible at the point of use instead of being inferred from
+a config file.
+
+### Why this is worth reviewing
+
+Two runs of the same command can differ only if a model step ran. Today that has
+to be read out of `janus.toml`. An eval report that names its own model steps is
+also auditable without the config.
+
+### Open questions
+
+- Is the annotation per command or per stage, and where does it print?
+- Does an offline run refuse, or run with the model steps skipped and say so?
+
+### Where it would land
+
+Reporting only. `janus status`, `janus scan`, `janus chunks` and the eval output.
+No behaviour change, so it can land with any release.
+
+---
+
+### Note on all three
+
+The source is a Python framework for building ontologies over relational
+databases, published under Apache 2.0. Its stack is not a candidate: it needs a
+database server, and this project stores its index as a derived local copy of
+markdown files. Only the three ideas above were considered transferable. The
+method it claims as its own, measuring the lift an ontology gives over no
+ontology, is already pre-registered here in `docs/graph-trial.md`.
