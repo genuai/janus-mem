@@ -211,7 +211,7 @@ fn describe(tool: Tool) -> &'static str {
         }
         Tool::ReadDocument => {
             "One document's frontmatter and body, or one chunk's span. The only tool \
-             that returns text."
+             that returns text. A truncated answer carries truncated and total_chars: a truncated body is a preview, not a write base."
         }
         Tool::Status => {
             "Index freshness and the control loop behind it: the stale flag, the loop's \
@@ -225,7 +225,7 @@ fn describe(tool: Tool) -> &'static str {
         Tool::WriteDocument => {
             "Write one whole file and return a receipt: a frontmatter block, then \
              the body. mode create refuses an existing path; mode overwrite needs \
-             expected_hash, the content_hash a read returned."
+             expected_hash, the content_hash a read returned. A body that is a strict prefix of the file on disk is refused as a truncated read written back; force overwrites on purpose."
         }
         Tool::SupersedeDocument => {
             "Retire one document and record its successor in one call, and return both \
@@ -458,6 +458,10 @@ fn schema(tool: Tool) -> Value {
                 "dry_run": {
                     "type": "boolean",
                     "description": "Report what would change and write nothing. Default false."
+                },
+                "force": {
+                    "type": "boolean",
+                    "description": "Overwrite the truncation guard on purpose. Default false: a body that is a strict prefix of the file on disk, with content in the dropped tail, is refused as a truncated read written back. The etag check still applies."
                 }
             },
             "required": ["path", "frontmatter", "body", "mode"],

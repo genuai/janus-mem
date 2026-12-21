@@ -377,6 +377,7 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
             create,
             overwrite,
             expect_hash,
+            force,
             dry_run,
             json,
         } => {
@@ -397,6 +398,7 @@ fn run(cli: Cli) -> Result<ExitCode, JanusError> {
                 "body": body_text(&body)?,
                 "mode": mode,
                 "expected_hash": expect_hash,
+                "force": force,
                 "dry_run": dry_run,
             });
             let answer = fleet.answer(&Call::new(Tool::WriteDocument, params))?;

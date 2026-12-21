@@ -1167,7 +1167,7 @@ qualified link may reach (M7-37). Every other command works on one corpus and
 cannot federate. The refusal is the point: a command that parsed the flag and ignored it
 would publish one corpus and look like it read the workspace.
 
-Exit codes: `0` ok, `1` runtime error, `2` usage error, `3` conflict/stale hash, `4` refused (unsafe or unsupported operation). Human output is a compact table; `--json` is stable and versioned. From M7, `3` is carried by `conflict` and `precondition_required`: both mean re-read, then retry (§9.3). `cycle` is a refusal at exit 4: the proposed supersession would close a cycle, so the target must change. `invalid_value` is a refusal at exit 4: the request is well formed and the value is not storable for a key the reader interprets, so a retry with the same request cannot succeed (§6.3).
+Exit codes: `0` ok, `1` runtime error, `2` usage error, `3` conflict/stale hash, `4` refused (unsafe or unsupported operation). Human output is a compact table; `--json` is stable and versioned. From M7, `3` is carried by `conflict` and `precondition_required`: both mean re-read, then retry (§9.3). `cycle` is a refusal at exit 4: the proposed supersession would close a cycle, so the target must change. `invalid_value` is a refusal at exit 4: the request is well formed and the value is not storable for a key the reader interprets, so a retry with the same request cannot succeed (§6.3). `would_truncate` is a refusal at exit 4: a whole-file overwrite whose body is a strict prefix of the body on disk, with content in the dropped tail, is a truncated read written back; re-read the full file, or force the overwrite (§9.3).
 
 `--allow-write` gates the two server surfaces, `janus mcp` and `janus rpc`, and nothing else. A CLI write command needs no flag, because typing the command is the consent (M7-15). `janus set` **requires** `--expect-hash`: a person typing the command sees the requirement in `--help`, and a server answers `precondition_required` when an agent omits it (M7-51).
 
@@ -1221,7 +1221,7 @@ The `initialize` result carries an `instructions` string that describes the type
 | `search` | `query`, `limit?`, `intent?`, `as_of?`, `corpus?`, `scope?`, `scope_only?`, `types?`, `tags?`, `include_superseded?`, `decay_half_life_days?`, `explain?` | Ranked results with score breakdown, age, declared + effective status, validity window, corpus, path |
 | `get_lineage` | `path?` **or** `topic?` (exactly one) | Ordered chain with relation edges and terminal state |
 | `get_authoritative_facts` | `query?`, `tags?`, `types?`, `scope?`, `limit?`, `corpus?` | Active decisions/specs/principles/goals only |
-| `read_document` | `path`, `max_chars?`, `chunk_id?`, `corpus?` | Frontmatter as JSON + body (or a specific chunk's span), and the corpus it came from |
+| `read_document` | `path`, `max_chars?`, `chunk_id?`, `corpus?` | Frontmatter as JSON + body (or a specific chunk's span), and the corpus it came from. A truncated answer carries `total_chars`, the full body length |
 
 `authoritative_facts` uses its own **active-only inclusion rule** — canonical type in {`decision`, `spec`, `principle`, `goal`}, effective status `active`, inside its validity window, no decay, status factor 1.0 — and not the `current` intent's gate, which admits `draft` (0.7×) and `unknown` (1.0×). A weight is not an inclusion rule. Declared status alone is not enough: a document declared `active` but replaced by a link must not return as an authoritative fact.
 
@@ -1230,7 +1230,7 @@ MCP reads inherit the index refresh and the refusal. They expose no `--no-rebuil
 **The read path.** `read_document` is the only tool that returns document text. The generation stores spans, not text (§8.5), so `search` answers with a span and a chunk id, and a controller that wants the text asks for it here. Three rules keep the answer honest:
 
 - `content_hash` describes the bytes the call read, never the indexed row, so a skipped refresh cannot label old bytes with a new hash.
-- `max_chars` defaults to `[mcp] max_chars` (§16.1, 4000). A request overrides it, and `0` means no limit. The cut is on a character boundary, never a byte boundary, and `truncated` says whether it happened.
+- `max_chars` defaults to `[mcp] max_chars` (§16.1, 4000). A request overrides it, and `0` means no limit. The cut is on a character boundary, never a byte boundary, and `truncated` says whether it happened. A truncated answer also carries `total_chars`, the full body length, so a partial read cannot pass as whole; a truncated body is a preview, not a write base (§9.3).
 - `chunk_id` is resolved against `(path, chunk_id)` in the current generation, because a chunk id carries no document id and survives a rebuild. The span is sliced only when the file's body hash equals the indexed `body_hash`. Otherwise the call answers `not_found`, because the span no longer describes the body.
 - `corpus` names the corpus to read: `primary` (the default) or a workspace id. A path may carry the same name as a `corpus:path` qualifier instead, which the link syntax already uses. A name that matches no corpus of the workspace is `usage`, and the message lists the ids: a silent fallback to the primary would answer a different question than the one asked. The answer carries `corpus`, the name the read came from, and that field is absent in single-corpus mode, where there is only one corpus to name.
 
@@ -1265,11 +1265,13 @@ The type counts stay in `scan --json`, which reports both halves of the question
 | Tool | Params | Semantics |
 |---|---|---|
 | `update_frontmatter` | `path`, `patch`, **`expected_hash`**, `dry_run?` | Surgical key patch; refuses unsupported shapes |
-| `write_document` | `path`, `frontmatter`, `body`, `mode` (create/overwrite), `expected_hash` (required for overwrite), `dry_run?` | Whole-file create/replace |
+| `write_document` | `path`, `frontmatter`, `body`, `mode` (create/overwrite), `expected_hash` (required for overwrite), `dry_run?`, `force?` | Whole-file create/replace |
 | `supersede_document` | `old_path`, **`expected_hash`**, `new_path?`, `new_title?`, `dry_run?` | Transactional dual patch (or append-only with `new_path` created first) |
 | `promote_document` | `source` (`corpus:path`), `target_path?`, `mode` (`link`/`adopt`), `expected_hash?`, `dry_run?` | Declares an archived document as lineage for a primary one; never moves or rewrites the archive (§6.11). `target_path` names the file written, may carry a `corpus:path` qualifier, and is required for `link`. `expected_hash` is the target document's etag, and `adopt` refuses one because a create has nothing to guard |
 
 `expected_hash` is the `content_hash`/etag returned by every read tool. It is **required** for `update_frontmatter`, `supersede_document`, and for `write_document` in `overwrite` mode. Without it, the call answers `precondition_required` with a one-line preview in `hint` — the keys that would change, and the instruction to re-read — and changes nothing. The full preview is a `dry_run` call, because a failure carries no `results` (M7-13). All write tools return receipts, and a hash mismatch returns `Conflict` with both hashes so the agent can re-read and retry.
+
+A whole-file overwrite whose body is a strict prefix of the body on disk, with content in the dropped tail, is refused with `would_truncate` at exit 4: the signature of a truncated read written back. Appends, middle edits, full rewrites, and identical write-backs pass; a dropped tail of pure whitespace holds no content and passes. `force` overwrites on purpose, and the etag check still applies.
 
 ### 9.5 Controller-agnostic surfaces
 
