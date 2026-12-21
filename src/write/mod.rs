@@ -52,6 +52,7 @@ mod guard;
 mod patch;
 mod promote;
 mod scan;
+mod shrink;
 mod supersede;
 mod validate;
 mod value;
@@ -141,4 +142,20 @@ pub enum PatchError {
     /// a new document, which is the append; this one is not new.
     #[error("append-only directory: an existing document may not change")]
     AppendOnly,
+    /// A whole-file overwrite whose body is a strict prefix of the body on
+    /// disk, with content in the dropped tail: the signature of a truncated
+    /// read written back (the write-guard plan, 2026-12-21). The numbers are
+    /// characters. A retry with the same body cannot succeed: the caller
+    /// re-reads the full file, or forces the overwrite.
+    #[error(
+        "the write would truncate the body: {returned} of {total} characters, the last {dropped} are not in the write"
+    )]
+    WouldTruncate {
+        /// Characters the write carries.
+        returned: usize,
+        /// Characters the file on disk holds.
+        total: usize,
+        /// Characters that would be lost.
+        dropped: usize,
+    },
 }

@@ -387,6 +387,7 @@ fn a_whole_file_write_renders_a_flow_list_on_one_line() {
         &frontmatter,
         "Body.\n",
         None,
+        false,
     )
     .expect("plan");
 
@@ -410,6 +411,7 @@ fn a_whole_file_write_refuses_a_flow_list_on_a_checked_key() {
         &frontmatter,
         "Body.\n",
         None,
+        false,
     )
     .expect_err("a list is not a status");
 

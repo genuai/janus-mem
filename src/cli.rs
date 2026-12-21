@@ -246,6 +246,10 @@ pub enum Command {
         #[arg(long, value_name = "H")]
         expect_hash: Option<String>,
 
+        /// Overwrite on purpose: skip the truncation guard (needs --overwrite)
+        #[arg(long, requires = "overwrite")]
+        force: bool,
+
         /// Report what would change and write nothing
         #[arg(long)]
         dry_run: bool,

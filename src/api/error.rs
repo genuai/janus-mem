@@ -107,6 +107,13 @@ impl ApiCode {
                 code: "append_only",
                 exit: 4,
             },
+            // The truncation guard (2026-12-21): a truncated read written
+            // back. The cure is a full re-read, or force for a deliberate
+            // rewrite.
+            JanusError::WouldTruncate { .. } => Self {
+                code: "would_truncate",
+                exit: 4,
+            },
             JanusError::ReadOnlyCorpus { .. } => Self {
                 code: "read_only_corpus",
                 exit: 4,
