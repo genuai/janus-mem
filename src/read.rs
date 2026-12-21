@@ -41,6 +41,10 @@ pub struct Report {
     body: String,
     content_hash: String,
     truncated: bool,
+    /// The full body length in characters, even when the body came back cut.
+    /// A truncated read says how much of the file is missing, so a partial
+    /// read cannot pass as whole (the write-guard plan, 2026-12-21).
+    total_chars: usize,
     /// First and last byte of the chunk inside the body, as `search` reports it.
     #[serde(skip_serializing_if = "Option::is_none")]
     span: Option<(u32, u32)>,
@@ -75,6 +79,9 @@ pub fn compute(
     };
     // The configured cap, unless the caller named one. `0` is no limit.
     let (body, truncated) = cut(text, options.max_chars.unwrap_or(config.mcp.max_chars));
+    // Counted before the frontmatter moves out: a partial move would end the
+    // borrow `text` lives on.
+    let total_chars = text.chars().count();
     Ok(Report {
         path: document.path.to_string_lossy().into_owned(),
         rel_path: document.rel_path.clone(),
@@ -82,6 +89,7 @@ pub fn compute(
         body,
         content_hash: document.content_hash.to_hex(),
         truncated,
+        total_chars,
         span,
         breadcrumb,
     })
@@ -204,8 +212,9 @@ pub fn render(value: &Value, out: &mut dyn Write) -> io::Result<()> {
         writeln!(out)?;
         writeln!(
             out,
-            "[{} characters; the max_chars cap]",
-            body.chars().count()
+            "[{} of {} characters; the max_chars cap]",
+            body.chars().count(),
+            value["total_chars"].as_u64().unwrap_or_default()
         )?;
     }
     Ok(())

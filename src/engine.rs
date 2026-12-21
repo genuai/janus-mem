@@ -405,6 +405,7 @@ impl Engine {
             mode: WriteMode::Create,
             expected_hash: None,
             dry_run: params.dry_run,
+            force: None,
         })
     }
 
@@ -538,6 +539,7 @@ impl Engine {
             &dto_frontmatter(&params.frontmatter),
             &params.body,
             None,
+            false,
         )
         .map_err(|error| patch_refusal(named, error))?;
         let receipt = document_receipt(&self.root, &found, &document, dry_run);
@@ -582,6 +584,7 @@ impl Engine {
             &dto_frontmatter(&params.frontmatter),
             &params.body,
             Some(&bytes),
+            params.force.unwrap_or(false),
         )
         .map_err(|error| patch_refusal(named, error))?;
         check_etag(
@@ -681,8 +684,9 @@ impl Engine {
             "supersedes".to_owned(),
             write::PatchValue::from(old_rel.as_str()),
         );
-        let new_document = write::plan_document(&self.config, &new_named, &frontmatter, "", None)
-            .map_err(|error| patch_refusal(&new_named, error))?;
+        let new_document =
+            write::plan_document(&self.config, &new_named, &frontmatter, "", None, false)
+                .map_err(|error| patch_refusal(&new_named, error))?;
 
         let old_hash = old_plan.as_ref().map_or_else(
             || crate::id::Blake3Hash::of_bytes(old_text.as_bytes()).to_hex(),
@@ -1515,6 +1519,18 @@ fn patch_refusal(path: &Path, error: PatchError) -> JanusError {
         // a change to one that exists.
         PatchError::AppendOnly => JanusError::AppendOnly {
             path: path.to_path_buf(),
+        },
+        // The truncation guard (2026-12-21): a truncated read written back.
+        // The caller re-reads the full file or forces the overwrite.
+        PatchError::WouldTruncate {
+            returned,
+            total,
+            dropped,
+        } => JanusError::WouldTruncate {
+            path: path.to_path_buf(),
+            returned,
+            total,
+            dropped,
         },
     }
 }

@@ -3,6 +3,26 @@
 Every shipped batch gets a git tag and an entry here. A regression rolls back to
 the prior tag.
 
+## 0.5.0 - 2026-12-21
+
+### Added
+
+- The write-truncation guard. A whole-file overwrite whose body is a strict
+  prefix of the body on disk, with content in the dropped tail, is refused with
+  `would_truncate` at exit 4: the signature of a truncated read written back.
+  `janus write --force`, or `write_document` with `force: true`, overwrites on
+  purpose; the etag check still applies. Appends, middle edits, full rewrites,
+  and identical write-backs pass, and a dropped tail of pure whitespace holds no
+  content and passes.
+- `total_chars` on every read: the full body length in characters, so a
+  truncated answer says how much of the file came back. The CLI marker now
+  reads `[4000 of 7812 characters; the max_chars cap]`.
+
+### Changed
+
+- `read_document` and the protocol instructions describe the truncation
+  marking: a truncated body is a preview, not a write base.
+
 ## 0.4.4 - 2026-12-09
 
 ### Added

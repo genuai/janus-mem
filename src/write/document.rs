@@ -26,6 +26,7 @@ use super::atomic::{self, Mode};
 use super::commit::{self, CommitError, CommitOptions, Committed};
 use super::guard;
 use super::scan::{self, Scan, ValueShape, is_patch_key};
+use super::shrink;
 use super::validate;
 use super::value::{PatchValue, render_patch_value};
 
@@ -74,21 +75,28 @@ impl Document {
 /// the writer may store: a value the reader cannot interpret is refused before
 /// any byte is built (M7b-7). No file is read.
 ///
+/// `force` skips the truncation guard (the write-guard plan, 2026-12-21): an
+/// overwrite whose body is a strict prefix of the body on disk is refused as a
+/// truncated read written back, unless the caller forces it. The guard speaks
+/// only of overwrites; a create has no body to truncate.
+///
 /// # Errors
 ///
 /// [`PatchError::KeyShape`] when a key is outside
 /// `[A-Za-z0-9][A-Za-z0-9._-]*`. A key is written as a line, so a newline or a
 /// colon inside one would add or split a key. [`PatchError::InvalidValue`] when a
 /// checked key holds a value the reader cannot interpret. [`PatchError::KeyNotAllowed`]
-/// when a key is outside the `[write] allow` list, and
+/// when a key is outside the `[write] allow` list,
 /// [`PatchError::AppendOnly`] when the write overwrites a document under an
-/// `[write] append_only` directory.
+/// `[write] append_only` directory, and [`PatchError::WouldTruncate`] when an
+/// overwrite would cut the body's tail and `force` is not set.
 pub fn plan(
     config: &Config,
     path: &Path,
     frontmatter: &BTreeMap<String, PatchValue>,
     body: &str,
     existing: Option<&[u8]>,
+    force: bool,
 ) -> Result<Document, PatchError> {
     for (key, value) in frontmatter {
         if !is_patch_key(key) {
@@ -116,6 +124,14 @@ pub fn plan(
 
     let old_text = existing.and_then(|bytes| std::str::from_utf8(bytes).ok());
     let old_scan = old_text.and_then(|text| scan::scan(text).ok());
+    // The truncation guard (2026-12-21): a whole-file overwrite whose body is a
+    // strict prefix of the body on disk is a truncated read written back. It
+    // runs before any byte is built, so a refusal leaves the file untouched.
+    // A file the scanner cannot read has no comparable body, as elsewhere in
+    // this function.
+    if !force && let (Some(old_text), Some(old_scan)) = (old_text, old_scan.as_ref()) {
+        shrink::check(old_text, old_scan, body)?;
+    }
     // A block that cannot be read is not a block that was absent (M7b-20).
     let created_block = match &old_scan {
         Some(scan) => scan.span.is_empty(),
