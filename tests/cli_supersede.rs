@@ -398,6 +398,7 @@ fn case_6_8_a_failed_second_write_restores_the_old_file_and_mode() {
         &frontmatter,
         "",
         None,
+        false,
     )
     .expect("plan the new document");
     let options = CommitOptions {

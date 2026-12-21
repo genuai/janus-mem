@@ -266,6 +266,11 @@ pub struct WriteParams {
     pub expected_hash: Option<String>,
     /// Report what would change and write nothing.
     pub dry_run: Option<bool>,
+    /// Overwrite the truncation guard on purpose (the write-guard plan,
+    /// 2026-12-21). Default false: a body that is a strict prefix of the file
+    /// on disk, with content in the dropped tail, is refused as a truncated
+    /// read written back. The etag check still applies.
+    pub force: Option<bool>,
 }
 
 /// The parameters of one `supersede_document` call (§9.3, M7-6).

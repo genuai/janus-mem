@@ -346,6 +346,24 @@ pub enum JanusError {
         path: PathBuf,
     },
 
+    /// A whole-file overwrite whose body is a strict prefix of the body on
+    /// disk, with content in the dropped tail: a truncated read written back
+    /// (the write-guard plan, 2026-12-21). The numbers are characters. The
+    /// cure is a full re-read, or `--force` for a deliberate rewrite. Exit 4.
+    #[error(
+        "{path}: the write would truncate the body. The write carries {returned} characters, the file on disk holds {total}; the last {dropped} characters are not in the write. A truncated read written back looks exactly like this. Re-read the full file, or pass --force to overwrite on purpose."
+    )]
+    WouldTruncate {
+        /// The document the write named.
+        path: PathBuf,
+        /// Characters the write carries.
+        returned: usize,
+        /// Characters the file on disk holds.
+        total: usize,
+        /// Characters that would be lost.
+        dropped: usize,
+    },
+
     /// A patch key is outside `[A-Za-z0-9][A-Za-z0-9._-]*` (§2.1). A key is
     /// written as a line, so a key with a newline, `: `, `#` or a quote could
     /// add or split a key.
@@ -459,7 +477,8 @@ impl JanusError {
             | Self::PathExists { .. }
             | Self::PromoteLinked { .. }
             | Self::KeyNotAllowed { .. }
-            | Self::AppendOnly { .. } => 4,
+            | Self::AppendOnly { .. }
+            | Self::WouldTruncate { .. } => 4,
 
             // A write that lost a race, and a write with no etag: both are
             // cured by re-reading and retrying (M7-12).
