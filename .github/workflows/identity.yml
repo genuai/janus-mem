@@ -7,13 +7,12 @@
 # this fails loudly.
 #
 # The allowlist is exact, not "any noreply": any agent or helper account with a
-# GitHub noreply address would pass a suffix check, and a public history must
-# carry one identity. Owner pin 11-28: mraeon93-agent. The gate also allows the
-# legacy dev identities (genuai noreply, GitHub merge bot): they appear in this
-# private repo's live flow (main still commits as genuai; merges carry the bot)
-# but never ship to the public repo, whose history is rewritten to the pin and
-# whose branch protection admits only the agent. Trim the allowlist to the pin
-# alone once the dev-repo git config moves to mraeon93-agent.
+# GitHub noreply address would pass a suffix check, and this repo's history
+# must carry one identity. Owner pin 11-28: mraeon93-agent. The gate also
+# allows the legacy dev identities (genuai noreply, GitHub merge bot): they
+# appear in this repo's live flow (main still commits as genuai; merges carry
+# the bot). Trim the allowlist to the pin alone once the git config moves to
+# mraeon93-agent.
 #
 # Pull requests check their own range, which catches an authored commit. A merge
 # commit is created on the base after the PR closes, so a push to main is checked

@@ -9,8 +9,7 @@ name: privacy-scan
 #      eval/privacy/privacy-battery.txt when present, else from the
 #      PUBSCAN_PATTERNS repo secret. Absent from both: the gate fails.
 #      (In a CI checkout the gitignored file is absent, so CI runs on the
-#      secret; the release gate prepub-check.sh runs locally, where the file
-#      exists.)
+#      secret.)
 #   3. generic patterns    — inline. Key shapes, consumer email domains,
 #      workspace-internal stems. No personal literals.
 #
@@ -31,13 +30,13 @@ jobs:
         run: |
           # The gate reads who made the new commits, not the whole history:
           # this repo's pre-pin history (legacy agent address, merge-bot
-          # committer) never ships to the public repo, and a full-history check
+          # committer) predates the pin, and a full-history check
           # would fail every push forever. identity.yml range-checks PRs the
           # same way.
           # Allowlist: the owner pin plus the legacy dev identities, all GitHub
           # noreply addresses. Trim to the pin alone once the dev-repo git
           # config moves to mraeon93-agent (owner decision 11-28 covers the
-          # public repo; the dev config flip is a separate owner action).
+          # this repo; the git config flip is a separate owner action).
           ALLOWED='mraeon93-agent@users.noreply.github.com|genuai@users.noreply.github.com|noreply@github.com'
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             RANGE="${BASE_SHA}..${HEAD_SHA}"

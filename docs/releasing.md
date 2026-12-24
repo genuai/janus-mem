@@ -42,6 +42,11 @@ so that one address is allowed beside the `users.noreply.github.com` authors.
 
 ## Cutting a tag
 
+This is a single-repository flow. Development, the version bump, and the tag
+all land in `genuai/janus-mem`. Pushing the tag runs `release.yml` in this
+repo and publishes the GitHub release. There is no mirror or snapshot step.
+The root `RELEASE.md` is the short version of this page.
+
 1. All gates green on the commit, both feature sets:
 
    ```bash
@@ -73,11 +78,11 @@ The script fails unless the installed binary reports `embeddings.available: true
 lexical only, and a graded number from that binary is not a number about the
 product. It is the reason R3's first embeddings measurement was worthless.
 
-To install a published version instead of the checkout:
-
-```bash
-cargo install janus-mem --version X.Y.Z --features embeddings
-```
+To install a published version instead of the checkout, download the
+`.tar.gz` for your target from the GitHub release for the tag, verify it
+against the release's `SHA256SUMS`, and unpack it. `release.yml` publishes
+those files; nothing publishes a crate to a registry, so there is no
+`cargo install janus-mem --version` step.
 
 ## Rolling back
 
