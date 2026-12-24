@@ -212,6 +212,28 @@ struct Check {
     target: String,
     /// One human sentence naming the offending value.
     message: String,
+    /// Structured detail, emitted only for doc-shape findings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<ShapeDetail>,
+}
+
+/// The structured part of a doc-shape finding in `--json` output.
+///
+/// `message` keeps the human sentence; a consumer acts on these fields
+/// instead of parsing that sentence. `missing` is `date` for
+/// `shape_missing_date` and the frontmatter key for `shape_missing_field`.
+/// Additive only: checks without a detail omit the key entirely.
+#[derive(Debug, Serialize)]
+struct ShapeDetail {
+    /// The shape name from `[[shapes]]`.
+    shape: String,
+    /// The shape's target type.
+    #[serde(rename = "type")]
+    type_name: String,
+    /// `date` or `field`: which requirement the document missed.
+    missing_kind: &'static str,
+    /// The missing requirement: `date`, or the frontmatter key.
+    missing: String,
 }
 
 impl Check {
@@ -228,6 +250,31 @@ impl Check {
             path: path.into(),
             target: target.into(),
             message: message.into(),
+            detail: None,
+        }
+    }
+
+    /// A shape finding with its structured detail attached.
+    fn shape(
+        code: &'static str,
+        path: &str,
+        shape: &crate::config::Shape,
+        missing_kind: &'static str,
+        missing: &str,
+        message: String,
+    ) -> Self {
+        Self {
+            code,
+            severity: WARNING,
+            path: path.to_owned(),
+            target: shape.name.clone(),
+            message,
+            detail: Some(ShapeDetail {
+                shape: shape.name.clone(),
+                type_name: shape.type_name.clone(),
+                missing_kind,
+                missing: missing.to_owned(),
+            }),
         }
     }
 }
@@ -284,11 +331,12 @@ fn shape_checks(documents: &[Document], config: &Config) -> Vec<Check> {
             continue;
         };
         if shape.must_have_date && document.frontmatter.date.is_none() {
-            checks.push(Check::new(
+            checks.push(Check::shape(
                 "shape_missing_date",
-                WARNING,
-                document.rel_path.clone(),
-                shape.name.clone(),
+                &document.rel_path,
+                shape,
+                "date",
+                "date",
                 format!(
                     "shape `{}` requires a frontmatter date for type `{}`",
                     shape.name, shape.type_name
@@ -297,11 +345,12 @@ fn shape_checks(documents: &[Document], config: &Config) -> Vec<Check> {
         }
         for field in &shape.must_have {
             if !frontmatter_has_field(document, field) {
-                checks.push(Check::new(
+                checks.push(Check::shape(
                     "shape_missing_field",
-                    WARNING,
-                    document.rel_path.clone(),
-                    shape.name.clone(),
+                    &document.rel_path,
+                    shape,
+                    "field",
+                    field,
                     format!(
                         "shape `{}` requires frontmatter field `{field}` for type `{}`",
                         shape.name, shape.type_name
