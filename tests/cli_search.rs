@@ -1722,6 +1722,155 @@ fn case_7_9_include_superseded_does_not_admit_deprecated() {
     assert_eq!(result_paths(&history), ["bad/deprecated.md"], "{history}");
 }
 
+/// I-3: the paired fixture. The predecessor repeats the query phrase in its
+/// title and body; the successor mentions it once. The predecessor is the
+/// closer document lexically and semantically, so ranking alone would keep
+/// it. Single-scope: no document declares a scope, so the zero below is
+/// exact and needs no per-scope expected set (D45/D46 do not bite here).
+fn i3_vault() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("janus.toml"),
+        "index_dir = \".janus\"\ncorpus_id = \"i3\"\n\n[embedding]\nmodel = \"hash-64\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("old.md"),
+        "---\ntitle: Quartz ledger reconciliation rules\ntype: decision\nstatus: active\ndate: 2020-01-01\nsuperseded_by: new.md\n---\n\n# Quartz ledger reconciliation rules\n\nQuartz ledger reconciliation. Quartz ledger reconciliation. Quartz ledger reconciliation. Quartz ledger reconciliation. Quartz ledger reconciliation. Quartz ledger reconciliation.\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("new.md"),
+        "---\ntitle: Ledger update\ntype: decision\nstatus: active\ndate: 2021-01-01\nsupersedes: old.md\n---\n\n# Ledger update\n\nThe ledger update replaces the old rules. Quartz appears once.\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("deprecated.md"),
+        "---\ntitle: Quartz ledger reconciliation archive\ntype: decision\nstatus: deprecated\ndate: 2019-01-01\neffective_to: 2019-06-01\n---\n\n# Quartz ledger reconciliation archive\n\nQuartz ledger reconciliation. Quartz ledger reconciliation. Quartz ledger reconciliation.\n",
+    )
+    .unwrap();
+    index(dir.path());
+    dir
+}
+
+/// One description per `current` leak: a superseded/deprecated status, or a
+/// `valid_to` at or before 2021-01-01 (the predecessor's window end; every
+/// date in the fixture is ≤ 2021, so no expectation depends on the day the
+/// test runs). The I-3 assertion is that this list is empty.
+fn stale_leaks(report: &Value) -> Vec<String> {
+    report["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .flat_map(|hit| {
+            let path = hit["rel_path"].as_str().unwrap_or("?").to_owned();
+            let mut leaks = Vec::new();
+            for key in ["status", "effective_status"] {
+                if matches!(hit[key].as_str(), Some("superseded") | Some("deprecated")) {
+                    leaks.push(format!("{path}: {key}={}", hit[key]));
+                }
+            }
+            if let Some(valid_to) = hit["valid_to"].as_str()
+                && valid_to <= "2021-01-01"
+            {
+                leaks.push(format!("{path}: valid_to={valid_to}"));
+            }
+            leaks
+        })
+        .collect()
+}
+
+fn rank_of(report: &Value, rel_path: &str) -> usize {
+    result_paths(report)
+        .iter()
+        .position(|path| path == rel_path)
+        .unwrap_or_else(|| panic!("{rel_path} is absent: {report}"))
+}
+
+#[test]
+fn i3_current_hides_the_closer_superseded_document_and_as_of_returns_it() {
+    let dir = i3_vault();
+    let root = dir.path();
+    let query = "quartz ledger reconciliation";
+
+    // First prove the pair is adversarial: in every exempt view the
+    // predecessor outranks the successor, lexically and with the hash
+    // embedder. If the successor ranked first, `current` hiding the
+    // predecessor would prove nothing about the gate.
+    for (label, args) in [
+        (
+            "lexical history",
+            vec![query, "--intent", "history", "--no-embeddings"],
+        ),
+        ("semantic history", vec![query, "--intent", "history"]),
+        (
+            "lexical evolution",
+            vec![query, "--intent", "evolution", "--no-embeddings"],
+        ),
+        ("semantic evolution", vec![query, "--intent", "evolution"]),
+        (
+            "lexical include-superseded",
+            vec![query, "--include-superseded", "--no-embeddings"],
+        ),
+        (
+            "semantic include-superseded",
+            vec![query, "--include-superseded"],
+        ),
+    ] {
+        let report = search_json(root, &args);
+        assert!(
+            rank_of(&report, "old.md") < rank_of(&report, "new.md"),
+            "{label}: the predecessor must outrank the successor: {report}"
+        );
+    }
+
+    // The deprecated document is visible in history, so its absence from
+    // `current` below is the gate, not a missing match.
+    let history = search_json(root, &[query, "--intent", "history", "--no-embeddings"]);
+    let old = hit(&history, "old.md").expect("history returns the predecessor");
+    assert_eq!(old["status"], "active", "declared status is reported");
+    assert_eq!(old["effective_status"], "superseded", "{old}");
+    assert_eq!(old["valid_to"], "2021-01-01", "{old}");
+    let deprecated =
+        hit(&history, "deprecated.md").expect("history returns the deprecated document");
+    assert_eq!(deprecated["effective_status"], "deprecated", "{deprecated}");
+
+    // `--include-superseded` admits the predecessor but not the deprecated one.
+    let flagged = search_json(root, &[query, "--include-superseded", "--no-embeddings"]);
+    assert!(
+        result_paths(&flagged).contains(&"old.md".to_owned()),
+        "{flagged}"
+    );
+    assert!(
+        !result_paths(&flagged).contains(&"deprecated.md".to_owned()),
+        "{flagged}"
+    );
+
+    // The hard zero: no superseded or deprecated document, and no closed
+    // window, in `current`, lexically or semantically.
+    for extra in [vec!["--no-embeddings"], vec![]] {
+        let mut args = vec![query, "--intent", "current", "--limit", "20"];
+        args.extend(extra);
+        let current = search_json(root, &args);
+        assert_eq!(result_paths(&current), ["new.md"], "{current}");
+        assert!(stale_leaks(&current).is_empty(), "{current}");
+    }
+
+    // The counterpart: before the supersession the same query returns the
+    // predecessor and not the successor.
+    for extra in [vec!["--no-embeddings"], vec![]] {
+        let mut args = vec![query, "--as-of", "2020-03-01"];
+        args.extend(extra);
+        let report = search_json(root, &args);
+        assert_eq!(result_paths(&report), ["old.md"], "{report}");
+    }
+
+    // `facts` uses the same fixture: the successor only.
+    let facts = common::facts_json(root, &["--query", query]);
+    assert_eq!(result_paths(&facts), ["new.md"], "{facts}");
+    assert!(stale_leaks(&facts).is_empty(), "{facts}");
+}
+
 #[test]
 fn case_8_1_as_of_2020_03_01_returns_the_first_link() {
     // A's window is [2020-01-01, 2020-07-01): B starts on 2020-07-01.
