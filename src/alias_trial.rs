@@ -27,7 +27,7 @@ pub const ENV_REGISTRY: &str = "JANUS_ALIAS_TRIAL";
 /// One concept of the registry, as the harvest wrote it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Concept {
-    /// The stable concept id, for example `c-genuai`.
+    /// The stable concept id, for example `c-example`.
     pub id: String,
     /// The canonical corpus vocabulary for this concept.
     pub label: String,
@@ -317,19 +317,19 @@ mod tests {
     #[test]
     fn a_label_token_already_in_the_query_is_not_added_twice() {
         let reg = registry(
-            r#"{"concepts":[{"id":"c-app","label":"genuai-web","aliases":["Inner Works journal app"],"docs":[]}]}"#,
+            r#"{"concepts":[{"id":"c-app","label":"field-notes-web","aliases":["quiet notes journal app"],"docs":[]}]}"#,
         );
         let tokenizer = Tokenizer::new();
         let expansion = reg.expand(
             &query(
                 &tokenizer,
-                "which app is the Inner Works journal app, and what is be-genuai",
+                "which app is the quiet notes journal app, and what is the field",
             ),
             &tokenizer,
         );
         assert_eq!(expansion.fired.len(), 1);
         let label: Vec<String> = tokenizer
-            .tokenize("genuai-web")
+            .tokenize("field-notes-web")
             .iter()
             .map(str::to_owned)
             .collect();

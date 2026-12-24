@@ -6,4 +6,4 @@ status: active
 ---
 # P07 distractor
 
-Inner Works journal app. Inner Works journal app Inner Works journal app. Recorded for the archive. The note follows in the next lines.
+quiet notes journal app. quiet notes journal app quiet notes journal app. Recorded for the archive. The note follows in the next lines.

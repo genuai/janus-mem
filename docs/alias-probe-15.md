@@ -35,8 +35,8 @@ The runner indexes the probe vault lexically first, then searches with
 
 | measure | OFF | ON |
 |---|---|---|
-| reach@5 | 6/15 | 14/15 |
-| reach@3 | 6/15 | 14/15 |
+| reach@5 | 7/15 | 14/15 |
+| reach@3 | 7/15 | 14/15 |
 | queries firing | 0/15 | 11/15 |
 | rows lost | - | 0 |
 
