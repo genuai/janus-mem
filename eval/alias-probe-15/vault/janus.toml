@@ -1,0 +1,5 @@
+index_dir = ".janus"
+corpus_id = "alias-probe-15"
+
+[embedding]
+enabled = false
