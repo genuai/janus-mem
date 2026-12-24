@@ -640,6 +640,157 @@ fn untyped_doc_convention_is_silent_once_the_hint_is_written() {
     );
 }
 
+// ─────────────────────────────── doc shapes (R26) ──────────────────────────
+
+/// A vault whose config declares one shape for `decision` documents.
+fn shaped_vault(docs: &[(&str, &str)], shapes: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("janus.toml"),
+        format!("index_dir = \".janus\"\ncorpus_id = \"shaped\"\n\n{shapes}"),
+    )
+    .expect("write config");
+    for (rel_path, text) in docs {
+        write(dir.path(), rel_path, text);
+    }
+    dir
+}
+
+const DECISION_SHAPE: &str = concat!(
+    "[[shapes]]\n",
+    "name = \"decision-shape\"\n",
+    "type = \"decision\"\n",
+    "must_have_date = true\n",
+    "must_have = [\"author\"]\n",
+);
+
+#[test]
+fn shape_missing_date_is_a_warning_naming_file_and_shape() {
+    let dir = shaped_vault(
+        &[(
+            "decisions/no-date.md",
+            "---\ntitle: No date\ntype: decision\nauthor: Martin\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let (output, report) = doctor(dir.path());
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let check = find(&report, "shape_missing_date", "decisions/no-date.md");
+    assert_eq!(check["severity"], serde_json::json!("warning"), "{check}");
+    let message = check["message"].as_str().expect("message");
+    assert!(message.contains("decision-shape"), "{message}");
+    assert!(message.contains("date"), "{message}");
+    assert!(
+        !codes(&report).contains(&"shape_missing_field".to_owned()),
+        "{report}"
+    );
+}
+
+#[test]
+fn shape_with_a_date_passes_must_have_date() {
+    let dir = shaped_vault(
+        &[(
+            "decisions/dated.md",
+            "---\ntitle: Dated\ntype: decision\ndate: 2026-01-01\nauthor: Martin\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"shape_missing_date".to_owned()),
+        "a dated document passes: {report}"
+    );
+    assert!(
+        !codes(&report).contains(&"shape_missing_field".to_owned()),
+        "a complete document passes: {report}"
+    );
+}
+
+#[test]
+fn shape_missing_named_field_is_a_warning_naming_the_field() {
+    let dir = shaped_vault(
+        &[(
+            "decisions/no-author.md",
+            "---\ntitle: No author\ntype: decision\ndate: 2026-01-01\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let (_, report) = doctor(dir.path());
+
+    let check = find(&report, "shape_missing_field", "decisions/no-author.md");
+    assert_eq!(check["severity"], serde_json::json!("warning"), "{check}");
+    let message = check["message"].as_str().expect("message");
+    assert!(message.contains("decision-shape"), "{message}");
+    assert!(message.contains("author"), "{message}");
+    assert!(
+        !codes(&report).contains(&"shape_missing_date".to_owned()),
+        "{report}"
+    );
+}
+
+#[test]
+fn shape_only_applies_to_its_target_type() {
+    let dir = shaped_vault(
+        &[(
+            "notes/plain.md",
+            "---\ntitle: Plain\ntype: note\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).contains(&"shape_missing_date".to_owned()),
+        "{report}"
+    );
+    assert!(
+        !codes(&report).contains(&"shape_missing_field".to_owned()),
+        "{report}"
+    );
+}
+
+#[test]
+fn no_shapes_section_means_no_shape_findings() {
+    let dir = vault(&[(
+        "decisions/bare.md",
+        "---\ntitle: Bare\ntype: decision\n---\n\ntext.\n",
+    )]);
+    let (_, report) = doctor(dir.path());
+
+    assert!(
+        !codes(&report).iter().any(|code| code.starts_with("shape_")),
+        "no [shapes] section: {report}"
+    );
+}
+
+#[test]
+fn shape_check_is_report_only_and_writes_nothing() {
+    let dir = shaped_vault(
+        &[(
+            "decisions/no-date.md",
+            "---\ntitle: No date\ntype: decision\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let root = dir.path();
+    let before = tree(root);
+
+    let (_, report) = doctor(root);
+
+    assert!(
+        codes(&report).contains(&"shape_missing_date".to_owned()),
+        "{report}"
+    );
+    assert!(
+        codes(&report).contains(&"shape_missing_field".to_owned()),
+        "{report}"
+    );
+    assert_eq!(tree(root), before, "doctor changed the vault");
+    assert!(!root.join(".janus").exists(), "doctor created .janus/");
+}
+
 #[test]
 fn untyped_doc_convention_ignores_a_document_with_frontmatter() {
     let dir = vault(&[(
