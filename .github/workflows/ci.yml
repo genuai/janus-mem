@@ -28,6 +28,15 @@ jobs:
                 - 'tests/eval/**'
                 - '.github/workflows/*.yml'
 
+  # Shell gate test: scripts/identity.sh accepts GitHub's numeric-id merge
+  # author form and rejects other addresses. Runs without the Rust toolchain.
+  identity-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/test-identity.sh
+
   test:
     needs: changes
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true' }}
