@@ -154,10 +154,11 @@ and stops there.
 Before answering a question about this project's current state, a decision,
 a spec, or a status:
 
-1. Call `get_authoritative_facts` for the active principles and decisions.
-2. Call `search` with the question's topic.
-3. Call `read_document` for the rows you will rely on.
-4. Cite the path of each document you used.
+1. Call `janus_status` once, at the start of the session. If the index is stale, say so before you answer from it.
+2. Call `get_authoritative_facts` for the active principles and decisions.
+3. Call `search` with the question's topic.
+4. Call `read_document` for the rows you will rely on.
+5. Cite the path of each document you used.
 
 Do not run this on every turn. Skip it for questions the vault cannot answer.
 ```
@@ -177,13 +178,13 @@ Four write tools appear only when the server starts with `--allow-write`:
 `promote_document`. Without the flag every write name is refused. Add the flag
 to the `args` in any snippet above, for example
 `["mcp", "--vault", "/Users/me/vault", "--allow-write"]`. The default
-`max_chars` of 4000 in `janus.toml` caps one `read_document` answer; a
-truncated body is a preview, not a write base.
+`[mcp] max_chars` of 4000, when `janus.toml` does not set it, caps one
+`read_document` answer; a truncated body is a preview, not a write base.
 
 ## Try it without a controller
 
-`janus rpc` is the same five tools on one JSON object per line, with no protocol
-layer. It is the shortest way to check that a vault answers before you register
+`janus rpc` is the same tools on one JSON object per line, with no protocol
+layer: the five read tools, plus the four write tools with `--allow-write`. It is the shortest way to check that a vault answers before you register
 it:
 
 ```bash
