@@ -276,7 +276,7 @@ enough not to need its own milestone.
 
 ## I-5 — `handoff` is a document convention, not a command
 
-**Status:** parked (2026-11-01). Review at M8 (docs), and probably close as rejected.
+**Status:** documented (2026-12-24). The convention is in `docs/getting-started.md`, "Hand off work to the next agent". Open questions resolved there: first-class type with `[decay.by_type] handoff = 30` (not an alias, since alias resolution reads decay by canonical type), the next handoff supersedes the previous one, and a `work_item` pointer is required. No `SPEC.md` change, no code.
 
 ### Idea
 

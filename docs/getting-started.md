@@ -85,6 +85,64 @@ supersedes: decisions/2024-11-02-postgres-cache.md
 These are conventions janus understands, and your `janus.toml` can weigh them
 for your own folder names and types.
 
+## Hand off work to the next agent
+
+A handoff is an ordinary document. It is not a command, and the engine has
+no special verb for it. The next agent finds it with `search` and reads it
+with `read_document`.
+
+Write one when you stop mid-task. Set `date` to today and `status: active`.
+Use `type: handoff` and add the `handoff` tag, so it is findable even in a
+corpus that has no handoff config.
+
+```yaml
+---
+title: Handoff: continue the Redis migration
+date: 2026-12-24
+type: handoff
+status: active
+tags: [handoff]
+work_item: specs/redis-migration.md
+supersedes: handoffs/2026-12-23-redis.md
+---
+```
+
+Omit `supersedes` on the first handoff for a task. Name the previous
+handoff path on every later one. The next handoff supersedes the previous
+one, so a `current` search returns only the live handoff. The engine derives
+the old document's effective status from the link; it does not rewrite the
+old file unless you use `supersede_document`.
+
+`work_item` is required. Point it at the document, path, or declared `id`
+the handoff is about. A handoff that only says "continue the migration"
+is useless. The body must name the state you left and the next step.
+
+### Handoff decay
+
+A handoff is short-lived, so it decays faster than a note. Register it as
+a first-class type in your `janus.toml`:
+
+```toml
+[authority]
+handoff = 0.95
+
+[decay.by_type]
+handoff = 30
+```
+
+The half-life is 30 days. The authority matches `note`, so a handoff never
+outranks a decision or a finding. Do not make it an alias for `note`:
+aliases resolve to the canonical type before authority and decay are read,
+so `[decay.by_type] handoff = 30` under an alias is ignored and the
+handoff would decay at the note rate.
+
+Without this config a handoff still works. It keeps the unknown-type
+fallback: authority 1.00 and the global half-life. Add the two lines to get
+the 30-day decay.
+
+Find a live handoff with `search --tags handoff` or `search --type handoff`.
+Walk the chain of handoffs for one task with `lineage`.
+
 ## Connect an agent
 
 janus speaks the Model Context Protocol on stdio. The server offers five read
