@@ -60,6 +60,7 @@
 // Library code must not panic on recoverable errors; tests may unwrap (clippy.toml).
 #![warn(clippy::unwrap_used)]
 
+pub mod alias_trial;
 pub mod api;
 pub mod binary_owner;
 pub mod chunk;

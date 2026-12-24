@@ -14,6 +14,7 @@
 - [Runtime](https://genuai.github.io/janus-mem/runtime/): what each command does
 - [Corpus config](https://genuai.github.io/janus-mem/corpus-config/): janus.toml settings
 - [MCP clients](https://genuai.github.io/janus-mem/mcp-clients/): connect a coding agent to a vault
+- [Alias probe-15](https://genuai.github.io/janus-mem/alias-probe-15/): the alias-layer expansion trial and its measured result
 
 ## Repository
 
