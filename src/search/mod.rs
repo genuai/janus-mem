@@ -24,6 +24,7 @@ use std::time::Instant;
 use chrono::NaiveDate;
 use serde::Serialize;
 
+use crate::alias_trial;
 use crate::clock::Clock;
 use crate::config::UndatedDecay;
 use crate::config::{self, Config, RequireTerms, ScoringConfig, TypeSpec};
@@ -347,7 +348,13 @@ pub(crate) fn rank(
 
     let tokenizer = Tokenizer::new();
     let query_tokens = tokenizer.tokenize(&options.query);
-    let query_terms: Vec<&str> = query_tokens.iter().collect();
+    // Alias trial (env-gated, `crate::alias_trial`): expand the query through
+    // the alias layer before scoring. `JANUS_ALIAS_TRIAL` unset is the OFF run:
+    // the query's own tokens, unchanged. The expanded tokens enter the existing
+    // scorer below; nothing about the scorer changes.
+    let expansion = alias_trial::expand_tokens(&query_tokens, &tokenizer)?;
+    let expanded_tokens: Vec<String> = expansion.tokens;
+    let query_terms: Vec<&str> = expanded_tokens.iter().map(String::as_str).collect();
     // Function words are ranked out of the query, not only out of the strict
     // filter's requirement set (R4-2 candidate 2, 2026-11-24). A question asked
     // in ordinary words carries six or seven of them, they add little to the
@@ -494,6 +501,17 @@ pub(crate) fn rank(
     }
 
     let mut notes = Vec::new();
+    for fired in &expansion.fired {
+        let declared = if fired.docs.is_empty() {
+            "no declaring document".to_owned()
+        } else {
+            fired.docs.join(", ")
+        };
+        notes.push(format!(
+            "alias expansion: {:?} -> {} (label {:?}), declared in {declared}",
+            fired.alias, fired.concept, fired.label
+        ));
+    }
     if selection.hidden_status > 0 {
         let hint = if intent == Intent::Current {
             "use --intent history or --include-superseded"
