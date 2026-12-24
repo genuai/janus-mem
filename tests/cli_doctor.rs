@@ -681,7 +681,10 @@ fn shape_missing_date_is_a_warning_naming_file_and_shape() {
     let message = check["message"].as_str().expect("message");
     assert!(message.contains("decision-shape"), "{message}");
     assert!(message.contains("date"), "{message}");
-    assert!(!codes(&report).contains(&"shape_missing_field".to_owned()), "{report}");
+    assert!(
+        !codes(&report).contains(&"shape_missing_field".to_owned()),
+        "{report}"
+    );
 }
 
 #[test]
@@ -721,7 +724,10 @@ fn shape_missing_named_field_is_a_warning_naming_the_field() {
     let message = check["message"].as_str().expect("message");
     assert!(message.contains("decision-shape"), "{message}");
     assert!(message.contains("author"), "{message}");
-    assert!(!codes(&report).contains(&"shape_missing_date".to_owned()), "{report}");
+    assert!(
+        !codes(&report).contains(&"shape_missing_date".to_owned()),
+        "{report}"
+    );
 }
 
 #[test]
@@ -735,8 +741,14 @@ fn shape_only_applies_to_its_target_type() {
     );
     let (_, report) = doctor(dir.path());
 
-    assert!(!codes(&report).contains(&"shape_missing_date".to_owned()), "{report}");
-    assert!(!codes(&report).contains(&"shape_missing_field".to_owned()), "{report}");
+    assert!(
+        !codes(&report).contains(&"shape_missing_date".to_owned()),
+        "{report}"
+    );
+    assert!(
+        !codes(&report).contains(&"shape_missing_field".to_owned()),
+        "{report}"
+    );
 }
 
 #[test]
@@ -767,8 +779,14 @@ fn shape_check_is_report_only_and_writes_nothing() {
 
     let (_, report) = doctor(root);
 
-    assert!(codes(&report).contains(&"shape_missing_date".to_owned()), "{report}");
-    assert!(codes(&report).contains(&"shape_missing_field".to_owned()), "{report}");
+    assert!(
+        codes(&report).contains(&"shape_missing_date".to_owned()),
+        "{report}"
+    );
+    assert!(
+        codes(&report).contains(&"shape_missing_field".to_owned()),
+        "{report}"
+    );
     assert_eq!(tree(root), before, "doctor changed the vault");
     assert!(!root.join(".janus").exists(), "doctor created .janus/");
 }
