@@ -98,5 +98,6 @@ and `janus_status`, and the four write tools when you start it with
     "args": ["mcp", "--vault", "/path/to/vault"] } } }
 ```
 
-[mcp-clients.md](mcp-clients.md) shows where the block goes in Claude Desktop
-and in Hermes, and what the agent can then do.
+[mcp-clients.md](mcp-clients.md) shows where the block goes in Claude Desktop,
+Claude Code, Codex, Cursor, Hermes and OpenCode, and gives a first-turn recipe
+for using the tools.
