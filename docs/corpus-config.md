@@ -408,6 +408,45 @@ Both keys stay off in the example this repository ships. A corpus gains the
 guard one line at a time, and a corpus without the section writes as it always
 has.
 
+## Require dates and fields on a document type
+
+A `[[shapes]]` entry states what a document of one type must carry. `doctor`
+reports each miss as a warning. It never edits a file.
+
+```toml
+[[shapes]]
+name = "decision-shape"
+type = "decision"
+must_have_date = true
+must_have = ["author"]
+```
+
+A date counts only when frontmatter carries one. A filename date does not count.
+A field counts when its key is present with a non-null value.
+
+`janus doctor --json` keeps the top-level report shape (`api`, `ok`, `summary`,
+`checks`). Shape findings add a `detail` object to their check row. Other
+checks omit `detail`.
+
+```json
+{
+  "code": "shape_missing_field",
+  "severity": "warning",
+  "path": "decisions/no-author.md",
+  "message": "shape `decision-shape` requires frontmatter field `author` for type `decision`",
+  "detail": {
+    "shape": "decision-shape",
+    "type": "decision",
+    "missing_kind": "field",
+    "missing": "author"
+  }
+}
+```
+
+For `shape_missing_date`, `missing_kind` and `missing` are both `date`.
+Act on `detail`, not on the `message` text. Prose output (`janus doctor`
+without `--json`) is unchanged.
+
 ## What this document does not decide
 
 - **No default moves.** The guide names the levers; the built-in defaults stay as
