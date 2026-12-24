@@ -42,6 +42,10 @@ so that one address is allowed beside the `users.noreply.github.com` authors.
 
 ## Cutting a tag
 
+This is a single-repository flow. Development, the version bump, and the tag
+all land in `genuai/janus-mem`. Pushing the tag runs `release.yml` in this
+repo and publishes the GitHub release. There is no mirror or snapshot step.
+
 1. All gates green on the commit, both feature sets:
 
    ```bash

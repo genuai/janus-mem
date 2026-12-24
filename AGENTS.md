@@ -175,15 +175,17 @@ decisions:
 
 ## Public repository
 
-This repository is private. It supplies release snapshots to the public repository
-`genuai/janus-mem` (two-repo pattern, 11-28: public = snapshots only, private = all
-development). A real email address, a credential, a harness path or identifier, an
-absolute home directory, or content copied from a private corpus never goes in: not into a file, a
-commit message, a pull request, an issue, or a reply. Cite a path and a count, never the content.
-The privacy rules apply to both repositories; the snapshot step re-checks them on the way out.
+This is the only repository: `genuai/janus-mem`, public. Development, pull
+requests, version bumps, and tags all land here, and `release.yml` builds the
+GitHub release when a tag is pushed. There is no second repository and no
+mirror or snapshot step. A real email address, a credential, a harness path or
+identifier, an absolute home directory, or content copied from a private corpus
+never goes in: not into a file, a commit message, a pull request, an issue, or
+a reply. Cite a path and a count, never the content. The privacy rules apply
+to this repository.
 The author identity is pinned: `mraeon93-agent <mraeon93-agent@users.noreply.github.com>`
 (owner pin 11-28). The identity gate allows exactly that address. There is no
-merge-bot exception: the public repository is agent-writer-only, and a direct
+merge-bot exception: this repository is agent-writer-only, and a direct
 push creates no merge commit.
 
 ## Writing for readers
@@ -205,8 +207,8 @@ structured: they are engineering records, and a reader scans them.
 
 ## Docs freshness
 
-The docs site (the `docs/` folder, served by GitHub Pages on the public repo)
-publishes from the release snapshot: it always documents the released version.
+The docs site (the `docs/` folder, served by GitHub Pages from this repo)
+documents the tagged version pushed here.
 Three rules keep it from rotting:
 
 - A PR that changes behavior, the CLI, or config must update `docs/` in the
