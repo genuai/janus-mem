@@ -37,8 +37,10 @@ cp scripts/git-hooks/* .git/hooks/
 gate reads what a commit says; nothing read who made it, and three merges in one
 hour carried the account's real email. `scripts/identity.sh BASE..HEAD` is the
 same check by hand, and the `identity` workflow is the backstop once Actions
-billing is restored. A GitHub merge commit's *committer* is `noreply@github.com`,
-so that one address is allowed beside the `users.noreply.github.com` authors.
+billing is restored. A GitHub merge commit's *committer* is `noreply@github.com`, and its
+*author* carries a numeric user-id prefix
+(`333126627+mraeon93-agent@users.noreply.github.com`). Both forms are
+allowed beside the bare `users.noreply.github.com` authors.
 
 ## Cutting a tag
 
