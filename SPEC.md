@@ -1815,6 +1815,10 @@ with the write path in M7.
 }
 ```
 
+Add `"--allow-write"` to `args` to serve the four write tools. Per-client
+recipes (Claude Desktop, Claude Code, Codex, Cursor, Hermes, OpenCode) and a
+first-turn recipe live in `docs/mcp-clients.md`.
+
 ### 16.4 Glossary
 
 - **Agent memory platform** — a system that captures and curates an agent's conversational memories (extraction, consolidation, forgetting). janus-mem is not one; see §3.1.
