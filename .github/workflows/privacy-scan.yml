@@ -35,10 +35,13 @@ jobs:
           # would fail every push forever. identity.yml range-checks PRs the
           # same way.
           # Allowlist: the owner pin plus the legacy dev identities, all GitHub
-          # noreply addresses. Trim to the pin alone once the dev-repo git
-          # config moves to mraeon93-agent (owner decision 11-28 covers the
-          # public repo; the dev config flip is a separate owner action).
-          ALLOWED='mraeon93-agent@users.noreply.github.com|genuai@users.noreply.github.com|noreply@github.com'
+          # noreply addresses. GitHub writes a merge commit's author with a
+          # numeric user-id prefix (333126627+mraeon93-agent@...), so the
+          # prefix is optional; the username must still be a pinned one.
+          # Trim to the pin alone once the dev-repo git config moves to
+          # mraeon93-agent (owner decision 11-28 covers the public repo; the
+          # dev config flip is a separate owner action).
+          ALLOWED='([0-9]+\+)?(mraeon93-agent|genuai)@users.noreply.github.com|noreply@github.com'
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             RANGE="${BASE_SHA}..${HEAD_SHA}"
           else

@@ -6,8 +6,11 @@
 # three merges in one hour carried the account's real email, each fix a
 # force-push. This is the check that makes the step mechanical.
 #
-# The allowlist is exact, not "any noreply": a public history carries one
-# identity, the project noreply, plus the GitHub merge-bot address.
+# The allowlist is exact on username and domain, not "any noreply": a public
+# history carries one identity, plus the GitHub merge-bot address. GitHub
+# writes a merge commit's author with a numeric user-id prefix
+# (333126627+mraeon93-agent@users.noreply.github.com), so the prefix is
+# optional; the username after it must still be a pinned one.
 #
 # Usage:
 #   scripts/identity.sh                 # origin/main..HEAD
@@ -29,7 +32,7 @@ if [[ $base =~ ^0+$ ]]; then
 fi
 
 offenders=$(git log --format='%ae%n%ce' "$range" 2>/dev/null | sort -u \
-  | grep -Ev '^(genuai@users\.noreply\.github\.com|noreply@github\.com)$' || true)
+  | grep -Ev '^([0-9]+\+)?(mraeon93-agent|genuai)@users\.noreply\.github\.com$|^noreply@github\.com$' || true)
 
 if [[ -n $offenders ]]; then
   echo "identity: a commit in $range carries an address other than the pinned identity:" >&2
@@ -38,4 +41,4 @@ if [[ -n $offenders ]]; then
   echo "  a merge commit: rebuild it as AGENTS.md's merge protocol describes." >&2
   exit 1
 fi
-echo "identity: clean, every author and committer in $range is the pinned identity or the GitHub merge bot"
+echo "identity: clean, every author and committer in $range is a pinned identity (bare or GitHub numeric-id form) or the GitHub merge bot"
