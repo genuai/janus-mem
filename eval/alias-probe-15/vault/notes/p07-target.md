@@ -6,4 +6,4 @@ status: active
 ---
 # P07 target
 
-genuai-web. genuai-web genuai-web. Recorded for the archive. The note follows in the next lines.
+field-notes-web. field-notes-web field-notes-web. Recorded for the archive. The note follows in the next lines.
