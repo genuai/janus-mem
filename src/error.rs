@@ -174,7 +174,7 @@ pub enum JanusError {
     },
 
     /// A file could not be written.
-    #[error("failed to write {path}")]
+    #[error("failed to write {path}: {source}")]
     Write {
         /// The file that could not be written.
         path: PathBuf,

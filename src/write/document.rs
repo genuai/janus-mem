@@ -14,12 +14,12 @@
 //! the patch uses.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::id::Blake3Hash;
-use crate::vault;
 
 use super::PatchError;
 use super::atomic::{self, Mode};
@@ -210,14 +210,19 @@ fn old_value<'a>(scan: Option<&Scan>, text: Option<&'a str>, key: &str) -> OldVa
 /// The file a create would write, resolved inside the corpus.
 ///
 /// A create names a path that does not exist, so the file cannot be
-/// canonicalized. The parent directory is, and that is the boundary a new file
-/// must not leave. A parent outside the corpus, or inside `.git` or `.janus`,
-/// is refused before any IO on the target.
+/// canonicalized. The parent directory may not exist yet either, so the
+/// nearest existing ancestor is canonicalized and confined, and the missing
+/// tail is appended unchecked for links: nothing exists there to resolve.
+/// A parent outside the corpus, or inside `.git` or `.janus`, is refused
+/// before any IO on the target. Creation of the missing tail is left to
+/// [`atomic::replace`], under the corpus lock.
 ///
 /// # Errors
 ///
-/// [`CommitError::OutsideCorpus`] when the parent resolves outside the root, and
-/// [`CommitError::Io`] when the parent does not exist.
+/// [`CommitError::OutsideCorpus`] when the parent resolves outside the root
+/// or into a forbidden directory, and [`CommitError::Io`] when no existing
+/// ancestor of the parent resolves or the nearest existing ancestor is not
+/// a directory.
 pub fn new_target(root: &Path, path: &Path) -> Result<PathBuf, CommitError> {
     let candidate = if path.is_absolute() {
         path.to_path_buf()
@@ -243,16 +248,71 @@ pub fn new_target(root: &Path, path: &Path) -> Result<PathBuf, CommitError> {
             )
         })?;
     let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    match vault::confine(&root, parent) {
-        Ok(dir) => Ok(dir.join(name)),
-        Err(crate::error::JanusError::PathEscape { .. }) => Err(CommitError::OutsideCorpus {
+    // Walk up until a component resolves. The missing tail is collected
+    // deepest-first and re-appended in order below. A nearest ancestor that
+    // is not a directory is refused below, before any write to the target, so
+    // a preview or a supersede cannot report an impossible write.
+    let mut missing: Vec<std::ffi::OsString> = Vec::new();
+    let mut probe = parent.to_path_buf();
+    let ancestor = loop {
+        match dunce::canonicalize(&probe) {
+            Ok(resolved) => break resolved,
+            Err(_) => {
+                let Some(component) = probe.file_name() else {
+                    return Err(io_failure(
+                        path,
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "no existing ancestor of the parent resolves",
+                        ),
+                    ));
+                };
+                missing.push(component.to_os_string());
+                let Some(up) = probe.parent().map(Path::to_path_buf) else {
+                    return Err(io_failure(
+                        path,
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "no existing ancestor of the parent resolves",
+                        ),
+                    ));
+                };
+                probe = up;
+            }
+        }
+    };
+    let Some(relative) = ancestor.strip_prefix(&root).ok() else {
+        return Err(CommitError::OutsideCorpus {
             path: path.to_path_buf(),
-        }),
-        Err(error) => Err(io_failure(
-            path,
-            io::Error::new(io::ErrorKind::NotFound, error.to_string()),
-        )),
+        });
+    };
+    let enters_forbidden = relative.components().any(|component| {
+        matches!(
+            component,
+            Component::Normal(name) if config::is_forbidden_dir(name)
+        )
+    }) || missing.iter().any(|name| config::is_forbidden_dir(name));
+    if enters_forbidden {
+        return Err(CommitError::OutsideCorpus {
+            path: path.to_path_buf(),
+        });
     }
+    let mut target = ancestor;
+    let ancestor_is_dir = target.is_dir();
+    for component in missing.iter().rev() {
+        target.push(component);
+    }
+    target.push(name);
+    if !ancestor_is_dir {
+        let source = fs::metadata(&target).err().unwrap_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotADirectory,
+                "a parent of the path is not a directory",
+            )
+        });
+        return Err(io_failure(path, source));
+    }
+    Ok(target)
 }
 
 /// Creates `target`, or answers that it exists.
