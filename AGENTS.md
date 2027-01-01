@@ -183,7 +183,7 @@ absolute home directory, or content copied from a private corpus never goes in: 
 commit message, a pull request, an issue, or a reply. Cite a path and a count, never the content.
 The privacy rules apply to both repositories; the snapshot step re-checks them on the way out.
 The author identity is pinned: `mraeon93-agent <mraeon93-agent@users.noreply.github.com>`
-(owner pin 11-28). The *** allows exactly that address. There is no
+(owner pin 11-28). Use exactly that address. There is no
 merge-bot exception: the public repository is agent-writer-only, and a direct
 push creates no merge commit.
 
@@ -232,7 +232,7 @@ retired; nobody read them. Long-lived, project-level decisions belong in
 - The body explains *why*, names the SPEC section or decision ID, and states what
   is deliberately *not* included.
 - Commit email must stay the pinned address (the project noreply); it is pinned in
-  local git config, and the *** enforces the exact address.
+  local git config.
 - A local `pre-commit` hook runs fmt + clippy. It lives in `.git/hooks` and is
   not cloned, so CI is the real gate.
 
