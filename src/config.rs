@@ -252,6 +252,10 @@ pub struct Config {
     /// (`relations::default_aliases`). The vocabulary is closed: an alias may
     /// add a spelling, never a verb (§8.9).
     pub relations: BTreeMap<String, String>,
+    /// Doc shapes declared in `[[shapes]]` (R26): date and field-presence
+    /// constraints per target type. Read per call by `janus doctor` only;
+    /// never part of the index or [`Config::config_hash`].
+    pub shapes: Vec<Shape>,
     /// Everything odd but survivable about the file itself.
     pub warnings: Vec<ConfigWarning>,
     /// Frontmatter key aliases, indexed by [`Field`].
@@ -773,8 +777,46 @@ impl Config {
             path_hints,
             excludes,
             pruned: Vec::new(),
+            shapes: resolve_shapes(raw.shapes),
         }
     }
+}
+
+/// Resolves `[[shapes]]`: trims names and fields, drops a shape with no
+/// target type, and keeps the first shape per target type (R26).
+fn resolve_shapes(raw: Vec<RawShape>) -> Vec<Shape> {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut shapes = Vec::new();
+    for raw in raw {
+        let Some(type_name) = raw
+            .r#type
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty())
+        else {
+            continue;
+        };
+        if !seen.insert(type_name.clone()) {
+            continue;
+        }
+        let mut must_have: Vec<String> = Vec::new();
+        for field in raw.must_have {
+            let field = field.trim().to_owned();
+            if !field.is_empty() && !must_have.contains(&field) {
+                must_have.push(field);
+            }
+        }
+        shapes.push(Shape {
+            name: raw
+                .name
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| type_name.clone()),
+            type_name,
+            must_have_date: raw.must_have_date,
+            must_have,
+        });
+    }
+    shapes
 }
 
 /// Behaviours a canonical type carries (§6.6.1), resolved once at config load
@@ -1480,6 +1522,33 @@ struct RawConfig {
     freshness: RawFreshness,
     write: RawWrite,
     relations: BTreeMap<String, String>,
+    shapes: Vec<RawShape>,
+}
+
+/// One `[[shapes]]` entry before resolution: a target type plus constraint
+/// components. Only date and field presence (R26); a shape never names a
+/// relation or edge.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawShape {
+    name: Option<String>,
+    #[serde(rename = "type")]
+    r#type: Option<String>,
+    must_have_date: bool,
+    must_have: Vec<String>,
+}
+
+/// A resolved doc shape (R26): what a document of one target type must carry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shape {
+    /// Shape name, used in doctor reports. Defaults to the target type.
+    pub name: String,
+    /// Canonical target type (`document.type_name`). One shape per type.
+    pub type_name: String,
+    /// The document must carry a frontmatter date.
+    pub must_have_date: bool,
+    /// Frontmatter keys the document must carry with a non-null value.
+    pub must_have: Vec<String>,
 }
 
 /// `[frontmatter]`. `None` means "not specified, use the default list"; `Some`
@@ -2282,6 +2351,24 @@ mod tests {
     }
 
     // ─────────────────────────── file → config ───────────────────────────
+
+    #[test]
+    fn shapes_resolve_first_per_target_type() {
+        let config = parse(
+            "[[shapes]]\nname = \"decision-shape\"\ntype = \"decision\"\nmust_have_date = true\nmust_have = [\" author \", \"author\", \"\"]\n\n[[shapes]]\nname = \"duplicate\"\ntype = \"decision\"\nmust_have = [\"status\"]\n",
+        );
+
+        assert_eq!(config.shapes.len(), 1);
+        assert_eq!(config.shapes[0].name, "decision-shape");
+        assert_eq!(config.shapes[0].type_name, "decision");
+        assert!(config.shapes[0].must_have_date);
+        assert_eq!(config.shapes[0].must_have, vec!["author".to_owned()]);
+    }
+
+    #[test]
+    fn no_shapes_section_is_an_empty_registry() {
+        assert!(parse("index_dir = \".janus\"\n").shapes.is_empty());
+    }
 
     #[test]
     fn minimal_m0_config_still_parses() {
