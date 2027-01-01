@@ -28,6 +28,17 @@ fn scratch() -> tempfile::TempDir {
     dir
 }
 
+/// A corpus with only its config: no document, and no directory but the root.
+fn bare() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("janus.toml"),
+        "index_dir = \".janus\"\ncorpus_id = \"write\"\n\n[embedding]\nenabled = false\n",
+    )
+    .expect("write the config");
+    dir
+}
+
 /// The blake3 of one file, which is the etag a read reports.
 fn hash(root: &Path, rel: &str) -> String {
     let bytes = fs::read(root.join(rel)).expect("read the document");
@@ -237,6 +248,150 @@ fn m7_5_a_create_never_replaces_a_symlink_target() {
             .is_symlink()
     );
     assert_eq!(hash(root, "notes/target.md"), before);
+}
+
+#[test]
+fn a_create_creates_missing_parent_directories() {
+    let dir = bare();
+    let root = dir.path();
+    let fm = frontmatter(root, "frontmatter.yaml", "title: Nested\nstatus: active\n");
+    let body = b"# Nested\n\nnested body\n";
+    let stdout = ok(write_command(
+        root,
+        &[
+            "nested/a/b/doc.md",
+            "--frontmatter",
+            fm.to_str().expect("a UTF-8 path"),
+            "--body",
+            "-",
+            "--create",
+            "--json",
+        ],
+        Some(body),
+    ));
+    let receipt: Value = serde_json::from_str(&stdout).expect("the receipt is one JSON object");
+    assert_eq!(receipt["ok"], json!(true), "{receipt}");
+    assert_eq!(receipt["path"], json!("nested/a/b/doc.md"), "{receipt}");
+    assert_eq!(
+        fs::read(root.join("nested/a/b/doc.md")).expect("the created document"),
+        "---\nstatus: active\ntitle: Nested\n---\n# Nested\n\nnested body\n".as_bytes()
+    );
+
+    // The same create through the MCP tool, at a path with no directory.
+    let answer = rpc(
+        root,
+        json!({
+            "path": "knowledge/newsletters/2026-12-31-note.md",
+            "frontmatter": { "title": "Newsletter" },
+            "body": "# Note\n",
+            "mode": "create",
+        }),
+    );
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(
+        fs::read_to_string(root.join("knowledge/newsletters/2026-12-31-note.md"))
+            .expect("the created document"),
+        "---\ntitle: Newsletter\n---\n# Note\n"
+    );
+}
+
+#[test]
+fn a_create_under_a_regular_file_fails_with_the_cause() {
+    let dir = scratch();
+    let root = dir.path();
+    fs::write(root.join("nested"), b"not a directory\n").expect("plant the regular file");
+    let fm = frontmatter(root, "frontmatter.yaml", "title: Blocked\n");
+    let output = write_command(
+        root,
+        &[
+            "nested/a/doc.md",
+            "--frontmatter",
+            fm.to_str().expect("a UTF-8 path"),
+            "--body",
+            "-",
+            "--create",
+            "--json",
+        ],
+        Some(b"blocked\n"),
+    );
+    let answer = failure(output, 1);
+    assert_eq!(answer["ok"], json!(false), "{answer}");
+    assert_eq!(answer["code"], json!("write"), "{answer}");
+    #[cfg(unix)]
+    let message = answer["message"].as_str().expect("a failure message");
+    #[cfg(unix)]
+    assert!(message.contains("nested/a/doc.md"), "{message}");
+    #[cfg(unix)]
+    assert!(message.contains("Not a directory"), "{message}");
+    // A dry run of the same impossible write fails the same way: a preview
+    // must not report `ok: true` for a path that cannot land.
+    let dry = rpc(
+        root,
+        json!({
+            "path": "nested/a/doc.md",
+            "frontmatter": { "title": "Blocked" },
+            "body": "blocked\n",
+            "mode": "create",
+            "dry_run": true,
+        }),
+    );
+    assert_eq!(dry["ok"], json!(false), "{dry}");
+    assert_eq!(dry["code"], json!("write"), "{dry}");
+    #[cfg(unix)]
+    {
+        let message = dry["message"].as_str().expect("a failure message");
+        assert!(message.contains("nested/a/doc.md"), "{message}");
+        assert!(message.contains("Not a directory"), "{message}");
+    }
+    assert!(root.join("nested").is_file());
+    assert!(!root.join("nested/a/doc.md").exists());
+}
+
+#[test]
+fn a_create_with_dotdot_under_a_missing_parent_is_refused() {
+    let dir = bare();
+    let root = dir.path();
+    let fm = frontmatter(root, "frontmatter.yaml", "title: Dotdot\n");
+    let output = write_command(
+        root,
+        &[
+            "nested/../doc.md",
+            "--frontmatter",
+            fm.to_str().expect("a UTF-8 path"),
+            "--body",
+            "-",
+            "--create",
+            "--json",
+        ],
+        Some(b"dotdot\n"),
+    );
+    let answer = failure(output, 1);
+    assert_eq!(answer["ok"], json!(false), "{answer}");
+    assert_eq!(answer["code"], json!("write"), "{answer}");
+    assert!(!root.join("nested").exists());
+}
+
+#[test]
+fn a_create_at_the_corpus_root_works_on_a_fresh_corpus() {
+    let dir = bare();
+    let root = dir.path();
+    let fm = frontmatter(root, "frontmatter.yaml", "title: Root\n");
+    ok(write_command(
+        root,
+        &[
+            "doc.md",
+            "--frontmatter",
+            fm.to_str().expect("a UTF-8 path"),
+            "--body",
+            "-",
+            "--create",
+        ],
+        Some(b"root body\n"),
+    ));
+    assert_eq!(
+        fs::read(root.join("doc.md")).expect("the created document"),
+        "---\ntitle: Root\n---\nroot body\n".as_bytes()
+    );
 }
 
 // ─────────────────────────────── overwrite ─────────────────────────────────

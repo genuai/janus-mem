@@ -60,6 +60,7 @@ const TEMP_ATTEMPTS: u32 = 16;
 /// [`CommitError::Io`] naming the path for any other failure.
 fn create_new(path: &Path, bytes: &[u8]) -> Result<(), CommitError> {
     let dir = parent(path)?;
+    ensure_parent(path, dir)?;
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -253,6 +254,18 @@ fn parent(path: &Path) -> Result<&Path, CommitError> {
                 ),
             )
         })
+}
+
+/// Creates the missing parent directory for a create-mode write.
+///
+/// Only [`create_new`] calls this: a preserve target must already exist, so
+/// its parent exists, and creating one there would change the filesystem
+/// before the target is checked. Callers have already passed their guards
+/// and hold the corpus lock; this runs only at the point the write is
+/// committed, so it cannot bypass any of them. An existing directory is a
+/// no-op, and a failure names the target, with the IO source attached.
+fn ensure_parent(path: &Path, dir: &Path) -> Result<(), CommitError> {
+    fs::create_dir_all(dir).map_err(|source| io_failure(path, source))
 }
 
 /// An IO failure that names the path it happened to.
