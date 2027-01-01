@@ -131,7 +131,8 @@ Policy:
   scheme for a document that lacks one (D26). `--bump-version` is an explicit
   opt-in.
 - Release artifacts come from `cargo-dist` on a git tag (M8). Until then the
-  crate version is a label, not a contract.
+  crate version is a label, not a contract. When Actions cannot run, the manual
+  fallback is `scripts/release-local.sh` (see `docs/releasing.md`).
 
 ## Engineering principles
 

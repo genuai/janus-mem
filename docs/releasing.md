@@ -62,6 +62,40 @@ so that one address is allowed beside the `users.noreply.github.com` authors.
    The PR that ships the batch names the intended tag in its description, so a
    reader can see which tag a change belongs to before it lands.
 
+## Manual release when Actions cannot run
+
+When GitHub Actions cannot run (for example when Actions credits are
+out), use the committed fallback:
+
+```bash
+scripts/release-local.sh vX.Y.Z
+```
+
+The script replicates `release.yml` exactly: it refuses a tag that does
+not name the crate version in `Cargo.toml`, runs the preflight gates
+first (fmt, clippy, test, and doc for the default feature set, then
+`cargo check` and `cargo clippy` for `embeddings`), builds all four
+targets (`aarch64-apple-darwin`, `x86_64-apple-darwin`,
+`x86_64-unknown-linux-gnu`, and `x86_64-pc-windows-msvc`), stages and
+packages each target, writes `SHA256SUMS`, and creates the GitHub
+release with generated notes. It requires an authenticated `gh`: `gh
+auth status` is verified before the release is created, and the script
+fails loudly if `gh` is not authenticated. A partial set is never published: if any target
+fails to build, the script names the missing target, reports the
+release as not published, and exits non-zero without creating the
+release. A stale `dist/` directory is refused, not cleaned. One host
+must build all four targets, so a macOS-only host will fail the
+linux and windows targets loudly by design; use a host that can build
+every target.
+
+## Leak gate first, CI scans as backstop
+
+The local *** is the primary gate. Install it and run it before
+pushing. CI scans are a backstop only. A CI scan must never echo
+secrets or matched personal content: it reports paths, line numbers,
+and counts only. If a scan ever prints a matched line or an address,
+that is a bug in the scan, not a finding to paste into a log.
+
 ## Installing a tag
 
 ```bash
