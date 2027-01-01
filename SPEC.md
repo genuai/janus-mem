@@ -1273,6 +1273,8 @@ The type counts stay in `scan --json`, which reports both halves of the question
 
 A whole-file overwrite whose body is a strict prefix of the body on disk, with content in the dropped tail, is refused with `would_truncate` at exit 4: the signature of a truncated read written back. Appends, middle edits, full rewrites, and identical write-backs pass; a dropped tail of pure whitespace holds no content and passes. `force` overwrites on purpose, and the etag check still applies.
 
+`janus write` and `write_document` in `create` mode create any missing parent directories of the target path.
+
 ### 9.5 Controller-agnostic surfaces
 
 The engine must not live in the MCP layer. Everything is a thin adapter over one sync core:

@@ -3,6 +3,14 @@
 Every shipped batch gets a git tag and an entry here. A regression rolls back to
 the prior tag.
 
+## Unreleased
+
+### Changed
+
+- `janus write` and `write_document` in create mode now create any missing
+  parent directories of the target path, and a failed write prints its IO
+  cause.
+
 ## 0.5.0 - 2026-12-21
 
 ### Added
