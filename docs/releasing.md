@@ -56,10 +56,12 @@ out), use the committed fallback:
 scripts/release-local.sh vX.Y.Z
 ```
 
-The script replicates `release.yml` exactly: it refuses a tag that does
-not name the crate version in `Cargo.toml`, runs the preflight gates
-first (fmt, clippy, test, and doc for the default feature set, then
-`cargo check` and `cargo clippy` for `embeddings`), builds all four
+The script matches `release.yml`'s tag check, targets, packaging,
+checksums, and release contents, and adds the preflight gates: it
+refuses a tag that does not name the crate version in `Cargo.toml`,
+runs the preflight gates first (fmt, clippy, test, and doc for the
+default feature set, then `cargo check` and `cargo clippy` for
+`embeddings`), builds all four
 targets (`aarch64-apple-darwin`, `x86_64-apple-darwin`,
 `x86_64-unknown-linux-gnu`, and `x86_64-pc-windows-msvc`), stages and
 packages each target, writes `SHA256SUMS`, and creates the GitHub

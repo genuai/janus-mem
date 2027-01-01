@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 #
 # Manual release fallback when Actions cannot run (for example when GitHub
-# Actions credits are exhausted). This replicates
-# .github/workflows/release.yml exactly: the same tag check, the same
-# preflight gates, the same four targets, the same staging and checksum
-# steps, and the same release contents (the tarballs, SHA256SUMS, and
-# generated notes).
+# Actions credits are exhausted). It matches .github/workflows/release.yml's
+# tag check, four targets, staging and packaging, checksums, and release
+# contents (the tarballs, SHA256SUMS, and generated notes), and adds what
+# the workflow has no room for: the preflight gates, the stale-dist
+# refusal, the gh auth check, and the release title.
 #
 # Usage:
 #   scripts/release-local.sh vX.Y.Z
 #
-# Exit: 0 the release is published, 1 a gate, build, or publish step
-# failed, 2 a usage error. A failed build publishes nothing: the script
-# builds every target first, and any missing target refuses the release.
+# Exit: 0 the release is published; non-zero when a gate, build, or
+# publish step failed (the failing tool's own status, such as cargo's,
+# propagates); 2 a usage error. A failed build publishes nothing: the
+# script builds every target first, and any missing target refuses the
+# release.
 #
 # The `embeddings` feature is checked and linted in preflight but never
 # built into a release artifact, exactly as release.yml does: `ort`
