@@ -791,6 +791,125 @@ fn shape_check_is_report_only_and_writes_nothing() {
     assert!(!root.join(".janus").exists(), "doctor created .janus/");
 }
 
+// ───────────── shape findings, machine-readable (J9 / I-2) ──────────────
+
+#[test]
+fn shape_missing_date_detail_names_shape_type_and_missing_date() {
+    let dir = shaped_vault(
+        &[(
+            "decisions/no-date.md",
+            "---\ntitle: No date\ntype: decision\nauthor: Alex\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let (_, report) = doctor(dir.path());
+
+    let check = find(&report, "shape_missing_date", "decisions/no-date.md");
+    assert_eq!(
+        check["detail"],
+        serde_json::json!({
+            "shape": "decision-shape",
+            "type": "decision",
+            "missing_kind": "date",
+            "missing": "date",
+        }),
+        "{check}"
+    );
+}
+
+#[test]
+fn shape_missing_field_detail_names_the_missing_field() {
+    let dir = shaped_vault(
+        &[(
+            "decisions/no-author.md",
+            "---\ntitle: No author\ntype: decision\ndate: 2026-01-01\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let (_, report) = doctor(dir.path());
+
+    let check = find(&report, "shape_missing_field", "decisions/no-author.md");
+    assert_eq!(
+        check["detail"],
+        serde_json::json!({
+            "shape": "decision-shape",
+            "type": "decision",
+            "missing_kind": "field",
+            "missing": "author",
+        }),
+        "{check}"
+    );
+}
+
+#[test]
+fn shape_detail_is_per_missing_field() {
+    let shapes = concat!(
+        "[[shapes]]\n",
+        "name = \"decision-shape\"\n",
+        "type = \"decision\"\n",
+        "must_have = [\"author\", \"status\"]\n",
+    );
+    let dir = shaped_vault(
+        &[(
+            "decisions/bare.md",
+            "---\ntitle: Bare\ntype: decision\n---\n\ntext.\n",
+        )],
+        shapes,
+    );
+    let (_, report) = doctor(dir.path());
+
+    let mut missing: Vec<&str> = report["checks"]
+        .as_array()
+        .expect("checks")
+        .iter()
+        .filter(|check| {
+            check["code"] == "shape_missing_field" && check["path"] == "decisions/bare.md"
+        })
+        .map(|check| check["detail"]["missing"].as_str().expect("missing"))
+        .collect();
+    missing.sort_unstable();
+    assert_eq!(missing, vec!["author", "status"], "{report}");
+}
+
+#[test]
+fn non_shape_checks_carry_no_detail_key() {
+    let dir = vault(&[(
+        "notes/plain.md",
+        "---\ntitle: Plain\ntype: made-up\n---\n\ntext.\n",
+    )]);
+    let (_, report) = doctor(dir.path());
+
+    let checks = report["checks"].as_array().expect("checks");
+    assert!(
+        checks.iter().any(|check| check["code"] == "unknown_type"),
+        "fixture must produce a non-shape check: {report}"
+    );
+    for check in checks {
+        assert!(
+            check.get("detail").is_none(),
+            "only shape findings carry detail: {check}"
+        );
+    }
+}
+
+#[test]
+fn doctor_prose_output_unchanged_by_shape_detail() {
+    let dir = shaped_vault(
+        &[(
+            "decisions/no-date.md",
+            "---\ntitle: No date\ntype: decision\nauthor: Alex\n---\n\ntext.\n",
+        )],
+        DECISION_SHAPE,
+    );
+    let stdout = run_ok(dir.path(), &["doctor"]);
+
+    assert!(
+        stdout.contains("warning  shape_missing_date  decisions/no-date.md"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("detail"), "{stdout}");
+}
+
 #[test]
 fn untyped_doc_convention_ignores_a_document_with_frontmatter() {
     let dir = vault(&[(
