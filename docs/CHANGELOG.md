@@ -3,7 +3,7 @@
 Every shipped batch gets a git tag and an entry here. A regression rolls back to
 the prior tag.
 
-## Unreleased
+## 0.5.1 - 2026-12-31
 
 ### Changed
 
