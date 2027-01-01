@@ -25,21 +25,6 @@ janus 0.2.1+format-8
   envelopes are public (SPEC §9.5). An additive field is fine; a renamed or
   retyped field bumps the API version.
 
-## Before your first push
-
-Copy the committed hooks into the one place git reads them:
-
-```bash
-cp scripts/git-hooks/* .git/hooks/
-```
-
-`pre-push` refuses a push whose new commits carry a real address. The content leak
-gate reads what a commit says; nothing read who made it, and three merges in one
-hour carried the account's real email. `scripts/identity.sh BASE..HEAD` is the
-same check by hand, and the `identity` workflow is the backstop once Actions
-billing is restored. A GitHub merge commit's *committer* is `noreply@github.com`,
-so that one address is allowed beside the `users.noreply.github.com` authors.
-
 ## Cutting a tag
 
 1. All gates green on the commit, both feature sets:
@@ -87,14 +72,6 @@ release. A stale `dist/` directory is refused, not cleaned. One host
 must build all four targets, so a macOS-only host will fail the
 linux and windows targets loudly by design; use a host that can build
 every target.
-
-## Leak gate first, CI scans as backstop
-
-The local leak gate is the primary gate. Install it and run it before
-pushing. CI scans are a backstop only. A CI scan must never echo
-secrets or matched personal content: it reports paths, line numbers,
-and counts only. If a scan ever prints a matched line or an address,
-that is a bug in the scan, not a finding to paste into a log.
 
 ## Installing a tag
 

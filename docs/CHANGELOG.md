@@ -7,7 +7,7 @@ the prior tag.
 
 ### Added
 
-- `scripts/release-local.sh` as the manual release fallback when Actions cannot run, and CI scans that report paths, line numbers, and counts only, never matched content or addresses.
+- `scripts/release-local.sh` as the manual release fallback when Actions cannot run.
 
 ## 0.5.1 - 2026-12-31
 
