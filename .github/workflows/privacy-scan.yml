@@ -48,7 +48,11 @@ jobs:
             echo "new branch, no range to check"; exit 0
           fi
           BAD=$(git log --format='%ae %ce' "$RANGE" | sort -u | grep -Ev "^($ALLOWED) ($ALLOWED)$" || true)
-          if [ -n "$BAD" ]; then echo "::error::commit identity outside the allowlist:"; echo "$BAD"; exit 1; fi
+          if [ -n "$BAD" ]; then
+            bad_count=$(printf '%s\n' "$BAD" | wc -l | tr -d ' ')
+            echo "::error::commit identity outside the allowlist: $bad_count identity pair(s) in $RANGE failed the pinned-identity allowlist check"
+            exit 1
+          fi
           echo "identity OK (allowlist only)"
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
@@ -74,10 +78,14 @@ jobs:
           PUBSCAN_PATTERNS: ${{ secrets.PUBSCAN_PATTERNS }}
       - name: personal-info + email scan
         run: |
+          # Per-file scan, not a blob. The old version cat'ed the whole
+          # tracked tree into one file and grepped that, so a hit had no
+          # file path and could only be reported as its matched line.
+          # Scanning one file at a time lets the report name <path>:<line>
+          # and a count, and never the matched text or an address.
           # -z / -0: filenames with spaces and non-ASCII characters exist in the fixtures.
           # Fail closed: if any file cannot be read, the scan is incomplete, so exit non-zero.
-          git ls-files -z | grep -zv '^\.github/workflows/privacy-scan\.yml$' | xargs -0 -r cat > /tmp/tree.txt
-          if [ ! -s /tmp/tree.txt ]; then echo "::error::empty tree; scan incomplete"; exit 1; fi
+          if ! git ls-files -z | grep -qzv '^\.github/workflows/privacy-scan\.yml$'; then echo "::error::empty tree; scan incomplete"; exit 1; fi
           # Generic layer, inline on purpose: nothing here is a personal literal.
           # Rules: workspace-internal stems, credential shapes, consumer email
           # domains. Home-path rules are deliberately absent: the docs use
@@ -87,10 +95,46 @@ jobs:
           GENERIC='C:.{0,2}Users|0\.ai_workspace|collab/|_system/|be-genuai|1\.martin|2\.genuai|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16,}|xox[bap]-[A-Za-z0-9]{8,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|BEGIN [A-Z ]+PRIVATE KEY|ssh-(rsa|ed25519|ecdsa)-|@gmail\.com|@icloud\.com|@outlook\.com|@proton\.me'
           if [ ! -s "$RUNNER_TEMP/battery.txt" ]; then echo "::error::personal battery unresolved; failing closed"; exit 1; fi
           PAT="$(cat "$RUNNER_TEMP/battery.txt")|$GENERIC"
-          HITS=$(grep -a -i -n -E "$PAT" /tmp/tree.txt | head -25)
-          if [ -n "$HITS" ]; then echo "::error::personal-info hits:"; echo "$HITS"; exit 1; fi
+          locations=""
+          hit_total=0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              .github/workflows/privacy-scan.yml) continue ;;
+            esac
+            if [ ! -r "$file" ]; then echo "::error::cannot read $file; scan incomplete"; exit 1; fi
+            count=$(grep -a -i -c -E "$PAT" -- "$file" || true)
+            if [ "$count" -gt 0 ]; then
+              hit_total=$((hit_total + count))
+              while IFS= read -r line; do
+                if [ -z "$locations" ]; then locations="${file}:${line}"; else locations="${locations}"$'\n'"${file}:${line}"; fi
+              done < <(grep -a -i -n -E "$PAT" -- "$file" | awk -F: '{print $1}')
+            fi
+          done < <(git ls-files -z | grep -zv '^\.github/workflows/privacy-scan\.yml$' || true)
+          if [ "$hit_total" -gt 0 ]; then
+            echo "::error::personal-info hits: $hit_total matching line(s):"
+            printf '%s\n' "$locations" | head -25 || true
+            exit 1
+          fi
           SAFE="users.noreply.github.com|noreply@github.com|example\.com|example\.org"
-          EMAILS=$(grep -a -o -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*\.[A-Za-z0-9.-]+' /tmp/tree.txt | sort -u)
-          UNSAFE=$(echo "$EMAILS" | grep -v -E "$SAFE" | grep -v -E '^[a-z0-9]+@[0-9]+(\.[0-9]+)+$' || true)
-          if [ -n "$UNSAFE" ]; then echo "::error::emails outside safe list:"; echo "$UNSAFE"; exit 1; fi
+          email_locations=""
+          email_total=0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              .github/workflows/privacy-scan.yml) continue ;;
+            esac
+            if [ ! -r "$file" ]; then echo "::error::cannot read $file; scan incomplete"; exit 1; fi
+            while IFS= read -r hit; do
+              lineno="${hit%%:*}"
+              address="${hit#*:}"
+              if printf '%s' "$address" | grep -q -E "$SAFE"; then continue; fi
+              if printf '%s' "$address" | grep -q -E '^[a-z0-9]+@[0-9]+(\.[0-9]+)+$'; then continue; fi
+              email_total=$((email_total + 1))
+              if [ -z "$email_locations" ]; then email_locations="${file}:${lineno}"; else email_locations="${email_locations}"$'\n'"${file}:${lineno}"; fi
+            done < <(grep -a -n -o -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*\.[A-Za-z0-9.-]+' -- "$file" || true)
+          done < <(git ls-files -z | grep -zv '^\.github/workflows/privacy-scan\.yml$' || true)
+          if [ "$email_total" -gt 0 ]; then
+            echo "::error::emails outside safe list: $email_total occurrence(s):"
+            printf '%s\n' "$email_locations" | head -25 || true
+            exit 1
+          fi
           echo "scan OK: no pattern hits, emails safe"

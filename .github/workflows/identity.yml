@@ -46,8 +46,8 @@ jobs:
           fi
           offenders=$(git log --format='%ae%n%ce' "$base..$head" | sort -u | grep -Ev '^(mraeon93-agent|genuai)@users\.noreply\.github\.com$|^noreply@github\.com$' || true)
           if [ -n "$offenders" ]; then
-            echo "::error::a commit in ${base}..${head} carries an address other than the pinned identity:"
-            printf '%s\n' "$offenders"
+            offender_count=$(printf '%s\n' "$offenders" | wc -l | tr -d ' ')
+            echo "::error::a commit in ${base}..${head} carries an address other than the pinned identity: $offender_count address(es) failed the pinned-identity allowlist check"
             echo "Fix: amend the commit with the identity pinned in AGENTS.md, then force-push."
             echo "A merge commit: rebuild it as AGENTS.md's merge protocol describes."
             exit 1
