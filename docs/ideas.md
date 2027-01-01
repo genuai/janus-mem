@@ -233,7 +233,7 @@ fixtures and query lines; no logic.
 
 ## I-4 — Client integration recipes, including a first-turn snippet
 
-**Status:** parked (2026-11-01). Review at M6 (server exists) and M8 (docs).
+**Status:** done (2026-12-24). Recipes and first-turn snippet shipped in `docs/mcp-clients.md`.
 
 ### Idea
 
