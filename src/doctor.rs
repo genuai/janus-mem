@@ -261,7 +261,85 @@ fn scan_checks(documents: &[Document], config: &Config) -> Vec<Check> {
     checks.extend(successor_checks(documents, config));
     checks.extend(title_boost_check(documents, config));
     checks.extend(untyped_convention_checks(documents, config));
+    checks.extend(shape_checks(documents, config));
     checks
+}
+
+/// One warning per doc-shape violation (R26): a document of a shaped type
+/// that lacks a required frontmatter date or a required named field.
+///
+/// Report-only, like every scan check: the doctor never rewrites a file.
+/// Shapes name no relation or edge; those park with the graph (R26).
+/// A date counts only when frontmatter carries one: a filename-derived
+/// date is not a frontmatter date. A field counts when its key is present
+/// with a non-null value, whatever the value's type.
+fn shape_checks(documents: &[Document], config: &Config) -> Vec<Check> {
+    let mut checks = Vec::new();
+    for document in documents {
+        let Some(shape) = config
+            .shapes
+            .iter()
+            .find(|shape| shape.type_name == document.type_name)
+        else {
+            continue;
+        };
+        if shape.must_have_date && document.frontmatter.date.is_none() {
+            checks.push(Check::new(
+                "shape_missing_date",
+                WARNING,
+                document.rel_path.clone(),
+                shape.name.clone(),
+                format!(
+                    "shape `{}` requires a frontmatter date for type `{}`",
+                    shape.name, shape.type_name
+                ),
+            ));
+        }
+        for field in &shape.must_have {
+            if !frontmatter_has_field(document, field) {
+                checks.push(Check::new(
+                    "shape_missing_field",
+                    WARNING,
+                    document.rel_path.clone(),
+                    shape.name.clone(),
+                    format!(
+                        "shape `{}` requires frontmatter field `{field}` for type `{}`",
+                        shape.name, shape.type_name
+                    ),
+                ));
+            }
+        }
+    }
+    checks
+}
+
+/// Whether the document's frontmatter carries `field` with a non-null value.
+///
+/// The typed view drops unknown keys, so presence is read from the raw
+/// frontmatter block itself. Unparseable YAML has no keys to check.
+fn frontmatter_has_field(document: &Document, field: &str) -> bool {
+    let Some(raw) = document.raw_frontmatter.as_deref() else {
+        return false;
+    };
+    let mut lines = raw.lines();
+    if lines.next().is_none_or(|first| first.trim() != "---") {
+        return false;
+    }
+    let mut inner: Vec<&str> = lines.collect();
+    if inner.last().is_some_and(|last| last.trim() == "---") {
+        inner.pop();
+    }
+    let yaml = inner.join("\n");
+    let settings = oneyaml::Settings::new().duplicate_keys(oneyaml::DuplicateKeys::LastWins);
+    let Ok((value, _diagnostics)) =
+        oneyaml::from_str_with_diagnostics::<oneyaml::Value>(&yaml, &settings)
+    else {
+        return false;
+    };
+    value
+        .as_mapping()
+        .and_then(|mapping| mapping.get_str(field))
+        .is_some_and(|value| !matches!(value, oneyaml::Value::Null))
 }
 
 /// The filenames every agent vault needs typed by name (v2 §2).
